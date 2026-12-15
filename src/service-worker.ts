@@ -1,0 +1,13 @@
+/// <reference lib="webworker" />
+import {build,files,version} from '$service-worker';
+const worker=globalThis as unknown as ServiceWorkerGlobalScope;
+const cacheName='petigree-static-'+version;
+const assets=[...build,...files].filter(path=>!path.endsWith('.map'));
+worker.addEventListener('install',event=>{event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets)));});
+worker.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('petigree-static-')&&key!==cacheName)await caches.delete(key);await worker.clients.claim();})());});
+worker.addEventListener('fetch',event=>{
+ const url=new URL(event.request.url);
+ if(event.request.method!=='GET'||url.origin!==worker.location.origin||!assets.includes(url.pathname))return;
+ // Never cache private HTML, API responses or credentials.
+ event.respondWith((async()=>{const cache=await caches.open(cacheName);return await cache.match(event.request)||fetch(event.request);})());
+});
