@@ -43,7 +43,7 @@
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
- let recommendation=$derived(day?plan({foods,target:savedTarget,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit}):null);
+ let recommendation=$derived(day?plan({foods,target:savedTarget,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -114,7 +114,7 @@
  {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard conflicting pending entry</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
- {#if recommendation&&recommendation.kcal!==null}<section><h2>Daily plan reference</h2><p>{recommendation.kcal.toFixed(1)} kcal · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Full-day reference, not remaining allowance. Does not adjust for already served food.</small>{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
+ {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
  {#each meals as meal}
  <section><h2>{names[meal]}</h2><div class="foods">
  {#each allowedCategories[meal] as category}
