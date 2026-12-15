@@ -1,3 +1,11 @@
+# Qualified software revision, December 15, 2026
+
+Pin `4c60683e5acbf1aa6c6e5877eb54aebbdbe65b96` for [isolated staging](staging.md). [Hosted validation passed](https://github.com/the-d05/Petigree/actions/runs/49634914707). The dependency workflow did not apply to this scripts-only change. RC2 `a902a3acce4e4f8d51acd9d3df2b90890c41e00d` passed [validation](https://github.com/the-d05/Petigree/actions/runs/49633439903) and [dependency review](https://github.com/the-d05/Petigree/actions/runs/49633439852). The following older summaries reflect their original evidence dates.
+
+A disposable sentinel reproduced silent overwrite by rename. Publication now requires a fresh name on a local filesystem supporting hard links. A collision fails without replacing the previous archive. The smoke test restores a separate copy, checks snapshot bytes after login, verifies mode 0600 and exercises stale WAL and future schema refusals. The product baseline is unchanged.
+
+Clean git archive of the pinned revision on Node 22.24.0 passed strict npm ci, diagnostics, 76 tests in 15 files, production build, full npm audit (zero reported), smoke, HTTPS, browser, household, midnight and visual scripts (45 captures). No new UI changes. The [matrix](acceptance.csv) records 131 of 133 software criteria tested. Actual spoken output and installed OS launch remain open, along with four household groups. No Proxmox deployment or household approval.
+
 # RC2, local qualification on December 15, 2026
 
 Use the exact revision containing this entry. Base db34a25. Production approval withheld. See [the matrix](acceptance.csv) and [open gates](completion-backlog.md). The RC1 results below are historical.

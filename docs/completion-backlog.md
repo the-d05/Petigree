@@ -1,6 +1,6 @@
 # RC2 release backlog
 
-1. A09.03. Require successful hosted CI on the exact published commit, including the TLS and audit steps. Check the independent dependency workflow if triggered. Do not credit RC1 runs.
+1. A09.03 closed for 4c60683 by [hosted validation](https://github.com/the-d05/Petigree/actions/runs/49634914707). Reopen for any replacement application revision. Use the [staging procedure](staging.md) for the remaining gates after authorization.
 2. F03.07 and E02. Verify spoken names, eighth values, busy state, cancellation and focus restoration with assistive technology on the household tablet. Include long-history navigation, scrolling, one-handed gestures and retention confirmation.
 3. A05.04 and E01. Verify actual PWA installation and standalone launch on the target OS, service restart, trusted offline restart, proxy limits, HTTPS and secure cookies in an authorized environment.
 4. E03. Confirm actual food label versions, measured units, planning preferences and reference range with the household.
