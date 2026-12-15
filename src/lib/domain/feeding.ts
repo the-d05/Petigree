@@ -15,6 +15,7 @@ export interface FoodRecord {
   consumed: number | null;
   confidence: 'unknown' | 'observed' | 'assumed';
   discarded: number;
+  unresolved: number;
   finalizedAt: string | null;
   observedAt: string | null;
 }
@@ -22,7 +23,8 @@ export type Action =
   | { type: 'serve'; id: string; petId: string; food: FoodVersion; meal: Meal; offered: number; dryMode?: 'top-up' | 'replace' }
   | { type: 'observe'; id: string; consumed: number }
   | { type: 'discard'; id: string; amount: number }
-  | { type: 'finalize'; id: string };
+  | { type: 'finalize'; id: string }
+  | { type: 'remove'; id: string; consumed: number | null };
 export interface Change { id: string; before: FoodRecord | null; after: FoodRecord | null }
 export interface Event { id: string; at: string; revision: number; changes: readonly Change[]; reverses?: string }
 export interface Ledger { revision: number; records: Readonly<Record<string,FoodRecord>>; events: readonly Event[] }
@@ -34,13 +36,14 @@ function validate(record: FoodRecord) {
   requireCondition(Number.isFinite(record.offered) && record.offered>0,'Invalid offered quantity');
   requireCondition(Number.isFinite(record.discarded) && record.discarded>=0,'Invalid discard');
   requireCondition(record.consumed===null || (Number.isFinite(record.consumed) && record.consumed>=0),'Invalid consumption');
-  requireCondition((record.consumed??0)+record.discarded<=record.offered,'Quantity exceeds serving');
+  requireCondition(Number.isFinite(record.unresolved) && record.unresolved>=0 && (record.consumed??0)+record.discarded+record.unresolved<=record.offered,'Quantity exceeds serving');
   if(record.food.category==='chase') requireCondition([record.offered,record.discarded,record.consumed??0].every(Number.isInteger),'Treat quantities must be integers');
 }
 function close(record: FoodRecord, at: string): FoodRecord {
   if(record.finalizedAt) return record;
   return {...record, finalizedAt:at,
     consumed:record.consumed??record.offered-record.discarded,
+    unresolved:record.consumed===null?0:record.offered-record.discarded-record.consumed,
     confidence:record.consumed===null?'assumed':record.confidence};
 }
 function apply(state:Ledger,event:Event):Ledger {
@@ -71,6 +74,10 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
     if(action.food.category!=='chase'&&action.dryMode!=='top-up'){
       for(const prior of Object.values(state.records)){
         if(prior.petId===action.petId&&prior.food.category===action.food.category&&!prior.finalizedAt){
+          if(action.food.category==='dry') {
+            requireCondition(prior.consumed!==null && prior.consumed+prior.discarded===prior.offered,
+              'Reconcile previous dry food before replacement');
+          }
           update(prior,close(prior,at));
         }
       }
@@ -78,14 +85,22 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
     const chase=action.food.category==='chase';
     update(null,{id:action.id,petId:action.petId,food:{...action.food},meal:action.meal,servedAt:at,
       offered:action.offered,consumed:chase?action.offered:null,confidence:chase?'observed':'unknown',
-      discarded:0,finalizedAt:chase?at:null,observedAt:chase?at:null});
+      discarded:0,unresolved:0,finalizedAt:chase?at:null,observedAt:chase?at:null});
   } else {
     const prior=state.records[action.id];
     requireCondition(prior,'Unknown serving');
-    if(action.type==='observe') update(prior,{...prior,consumed:action.consumed,confidence:'observed',observedAt:at});
+    if(action.type==='observe') update(prior,{...prior,consumed:action.consumed,confidence:'observed',observedAt:at,
+      unresolved:prior.finalizedAt?prior.offered-prior.discarded-action.consumed:0});
+    if(action.type==='remove') {
+      const consumed=action.consumed;
+      update(prior,{...prior,consumed,confidence:consumed===null?'unknown':'observed',
+        discarded:consumed===null?prior.discarded:prior.offered-consumed,
+        unresolved:consumed===null?prior.offered-prior.discarded:0,
+        observedAt:at,finalizedAt:prior.finalizedAt??at});
+    }
     if(action.type==='discard') {
       requireCondition(Number.isFinite(action.amount)&&action.amount>0,'Invalid discard amount');
-      update(prior,{...prior,discarded:prior.discarded+action.amount});
+      update(prior,{...prior,discarded:prior.discarded+action.amount,unresolved:Math.max(0,prior.unresolved-action.amount)});
     }
     if(action.type==='finalize') update(prior,close(prior,at));
   }
