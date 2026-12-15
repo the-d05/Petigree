@@ -16,8 +16,7 @@ export function saveProfile(input:unknown):Profile{
  }
  const catalog=productHistory();
  for(const p of [...Object.values(old.foods),...Object.values(next.foods)])if(!catalog.some(v=>v.product.id===p.id))catalog.push({product:p,recordedAt:new Date().toISOString()});
- database().setSetting('product-history',catalog);
- database().setSetting('profile',next);return next;
+ database().setSettings([['product-history',catalog],['profile',next]]);return next;
 }
 
 export function productHistory(){return database().setting<{product:Profile['foods'][typeof categories[number]];recordedAt:string}[]>('product-history',[]);}

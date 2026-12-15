@@ -26,6 +26,5 @@ export function deleteAttachment(id:string,reason:string){
  const entries=all();
  if(!entries.some(a=>a.id===id))return false;
  const normalized=reason.trim();if(!normalized||normalized.length>1000)throw Error('Deletion reason required');
- database().setSetting('attachment-deletions',[...attachmentDeletionAudit(),{id,deletedAt:new Date().toISOString(),reason:normalized}]);
- database().setSetting('attachments',entries.filter(a=>a.id!==id));return true;
+ database().setSettings([['attachment-deletions',[...attachmentDeletionAudit(),{id,deletedAt:new Date().toISOString(),reason:normalized}]],['attachments',entries.filter(a=>a.id!==id)]]);return true;
 }

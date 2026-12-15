@@ -45,5 +45,8 @@ export class Store {
  setSetting(key:string,value:unknown){
   this.db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET body=excluded.body').run(key,JSON.stringify(value));
  }
+ setSettings(entries:ReadonlyArray<readonly [string,unknown]>){
+  this.db.exec('BEGIN IMMEDIATE');try{for(const [key,value] of entries)this.setSetting(key,value);this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}
+ }
  close(){this.db.close();}
 }
