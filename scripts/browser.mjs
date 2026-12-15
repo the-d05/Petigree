@@ -1,0 +1,52 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const dir=await mkdtemp(join(tmpdir(),'petigree-browser-'));
+const origin='http://127.0.0.1:31988',password=randomUUID();
+const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31988',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'test.sqlite')},stdio:'inherit'});
+let browser;
+try{
+ let ready=false;
+ for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+ assert(ready);
+ browser=await chromium.launch({headless:true});
+ const context=await browser.newContext({httpCredentials:{username:'petigree',password},viewport:{width:800,height:1100}});
+ const page=await context.newPage();
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin);
+ const breakfast=page.locator('section').filter({has:page.getByRole('heading',{name:'Breakfast',exact:true})});
+ await breakfast.getByRole('button',{name:'Paté serve',exact:true}).click();
+ await breakfast.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Journal',exact:true}).click();
+ await page.getByRole('button',{name:/Paté.*unknown/}).click();
+ await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('4');
+ await page.getByRole('slider',{name:'Accessible portion adjustment'}).dispatchEvent('change');
+ await page.getByRole('button',{name:/Paté.*0.5/}).waitFor();
+ await page.getByRole('button',{name:'Feeding',exact:true}).click();
+ const lunch=page.locator('section').filter({has:page.getByRole('heading',{name:'Lunch',exact:true})});
+ await lunch.getByRole('button',{name:'Treats serve',exact:true}).click();
+ await page.getByRole('spinbutton',{name:'Pieces (1–50)'}).fill('7');
+ await page.getByRole('button',{name:'Record',exact:true}).click();
+ await lunch.getByRole('button',{name:'Treats served; hold to adjust',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('textbox',{name:'Pet name'}).fill('Unsaved test name');
+ await page.getByRole('button',{name:'Feeding',exact:true}).click();
+ assert.equal(await page.getByRole('heading',{level:1}).innerText(),'Petigree My pet');
+ await page.getByRole('button',{name:'Journal',exact:true}).click();
+ await page.getByRole('button',{name:/Treats.*7 \/ 7/}).waitFor();
+ await page.getByRole('button',{name:'Reverse latest change'}).click();
+ await page.getByRole('button',{name:/Treats.*7 \/ 7/}).waitFor({state:'detached'});
+ await page.reload();
+ await page.getByRole('button',{name:'Journal',exact:true}).click();
+ await page.getByRole('button',{name:/Paté.*0.5/}).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('Browser feeding, correction, settings isolation and persistence passed');
+}finally{
+ if(browser)await browser.close();
+ child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});
+ await rm(dir,{recursive:true,force:true});
+}
