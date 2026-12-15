@@ -55,6 +55,20 @@ try{
  await page.reload();
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  await page.getByRole('button',{name:/Paté.*0.5/}).waitFor();
+ await page.getByRole('button',{name:'Feeding',exact:true}).click();
+ await context.setOffline(true);
+ const dinner=page.locator('section').filter({has:page.getByRole('heading',{name:'Dinner',exact:true})});
+ await dinner.getByRole('button',{name:'Paté serve',exact:true}).click();
+ await page.getByText('1 pending record(s).',{exact:false}).waitFor();
+ await dinner.getByRole('button',{name:'Licky serve',exact:true}).click();
+ await page.getByText('2 pending record(s).',{exact:false}).waitFor();
+ await context.setOffline(false);
+ await page.getByText('2 pending record(s).',{exact:false}).waitFor({state:'detached'});
+ await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached'});
+ const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
+ const synced=await (await fetch(origin+'/api/ledger',{headers:{authorization}})).json();
+ assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='pate'));
+ assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='lickable'));
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{
