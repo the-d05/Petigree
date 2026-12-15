@@ -2,6 +2,10 @@ import type {Handle} from '@sveltejs/kit';
 import {env} from '$env/dynamic/private';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {createSession,validSession,revokeSession,sessionMaxAge} from '$lib/server/session';
+// Bounded, process-wide throttle avoids trusting spoofable proxy address headers.
+const failures:number[]=[];
+const interval=60_000,attemptLimit=8;
+function throttled(){const cutoff=Date.now()-interval;while(failures.length&&failures[0]<=cutoff)failures.shift();return failures.length>=attemptLimit;}
 // Single household access gate. HTTPS is required outside loopback testing.
 export const handle:Handle=async({event,resolve})=>{
  if(event.url.pathname==='/api/health')return resolve(event);
@@ -19,7 +23,9 @@ export const handle:Handle=async({event,resolve})=>{
   revokeSession(token);return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});
  }
  if(event.url.pathname==='/api/session/login'&&event.request.method==='POST'){
-  if(!basic)return new Response('Credentials required',{status:401,headers:{'Cache-Control':'no-store'}});
+  if(throttled())return new Response('Too many sign-in attempts',{status:429,headers:{'Retry-After':'60','Cache-Control':'no-store'}});
+  if(!basic){failures.push(Date.now());return new Response('Credentials required',{status:401,headers:{'Cache-Control':'no-store'}});}
+  failures.length=0;
   revokeSession(token);const issued=createSession(secret);
   return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session='+issued+'; Path=/; Max-Age='+sessionMaxAge+'; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});
  }

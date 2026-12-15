@@ -70,5 +70,7 @@ try{
   assert(recovered,'Restored service failed to start with expected revision');
   const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{cookie:activeCookie}});assert.equal((await restoredCare.json())[0].id,correction.id);
  }finally{recovery.kill();await new Promise(r=>{if(recovery.exitCode!==null||recovery.signalCode!==null)r();else recovery.once('exit',r);});}
+ for(let i=0;i<8;i++){const denied=await request('/api/session/login',{method:'POST',headers:{authorization:'Basic invalid'}});assert.equal(denied.status,401);}
+ const throttled=await request('/api/session/login',{method:'POST',headers:{authorization}});assert.equal(throttled.status,429);assert.equal(throttled.headers.get('retry-after'),'60');
  console.log('Production smoke, private exports and fresh-service restore checks passed');
 }finally{child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});await rm(dir,{recursive:true,force:true});}

@@ -1,5 +1,7 @@
 <script lang="ts">
  import {onMount} from 'svelte';
+ import FoodSprite from '$lib/components/FoodSprite.svelte';
+ import CatSprite from '$lib/components/CatSprite.svelte';
  import {enqueue,pending,deliver,removePending,SyncConflict,type Pending} from '$lib/client/outbox';
  import {adjustRing,snapRing} from '$lib/domain/radial';
  import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
@@ -47,13 +49,15 @@
  const meals:Meal[]=['breakfast','lunch','dinner','fourth','bonus'];
  const names:Record<Meal,string>={breakfast:'Breakfast',lunch:'Lunch',dinner:'Dinner',fourth:'Fourth Meal',bonus:'Bonus'};
  const categories:Category[]=['pate','dry','chase','lickable'];
- const glyph:Record<Category,string>={pate:'▤',dry:'◒',chase:'✦',lickable:'▯'};
+ let localMinute=$state(0);
+ function updateClock(){const now=new Date();day=localDay(now.toISOString(),zone);const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);localMinute=Number(parts.find(p=>p.type==='hour')?.value)*60+Number(parts.find(p=>p.type==='minute')?.value);}
+ let elapsedMeals=$derived(meals.filter(meal=>meal==='breakfast'?localMinute>=360:meal==='lunch'?localMinute>=780:meal==='dinner'?localMinute>=1080:meal==='fourth'?localMinute>=1380:false));
  let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':'serving'}])) as Record<Category,Product>);
  let records=$derived(Object.values(ledger.records));
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
- let recommendation=$derived(day?plan({foods,target:savedTarget,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today}):null);
+ let recommendation=$derived(day?plan({foods,target:savedTarget,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,elapsedMeals}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -62,7 +66,7 @@
  let selected=$state(false);
  let ready=$state(false);
  let heldCount=$state(0);
- async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){confirmed=next;project(await pending());}day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
+ async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){confirmed=next;project(await pending());}updateClock();}catch(e){error=String(e);}}
  let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
  async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
  async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');completeDays=await res.json();}catch(e){error=String(e);}}
@@ -87,7 +91,7 @@
  finally{busy=false;}
  }
  async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0]){for(const entry of requests)await removePending(entry.eventId);}queued=0;ledger=confirmed;blocked=false;await flush();}
- onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
+ onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(!ready||busy||blocked)return;busy=true;error='';
   const request:Pending={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
@@ -126,7 +130,7 @@
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
 <main>
- <header><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
+ <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if error}<p role="alert">{error}</p>{/if}
  {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
@@ -138,7 +142,7 @@
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
  <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
- <span class="sprite">{glyph[category]}</span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
+ <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
  </div></section>

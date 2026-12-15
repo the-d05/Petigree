@@ -8,21 +8,23 @@ export interface PlanInput {
   day: string;
   treatLimit: number;
   served?: readonly Serving[];
+  elapsedMeals?: readonly Meal[];
 }
 export interface PlanResult { items: PlanItem[]; kcal:number|null; supplementalFraction:number|null; reasons:string[]; feasible:boolean }
 export function plan(input:PlanInput):PlanResult {
   const {foods,target}=input;
   const core:PlanItem[]=[{meal:'breakfast',category:'pate',quantity:1},{meal:'breakfast',category:'dry',quantity:1},{meal:'lunch',category:'pate',quantity:1},{meal:'dinner',category:'pate',quantity:1}];
+  const served=input.served??[];
+  const remaining=(items:PlanItem[])=>items.filter(item=>!input.elapsedMeals?.includes(item.meal)&&!served.some(r=>r.meal===item.meal&&r.food.category===item.category));
   if (!target || !Number.isFinite(target.min) || !Number.isFinite(target.max) || target.min<=0 || target.max<target.min || Object.values(foods).some(f=>!f.verified||f.kcalPerServing===null||!Number.isFinite(f.kcalPerServing)||f.kcalPerServing<0||f.adequacy==='unknown')) {
-    return {items:core,kcal:null,supplementalFraction:null,feasible:false,reasons:['Planning disabled: verify food profiles and nutritional reference. Core routine shown, not a nutritional prescription.']};
+    return {items:remaining(core),kcal:null,supplementalFraction:null,feasible:false,reasons:['Planning disabled: verify food profiles and nutritional reference. Core routine shown, not a nutritional prescription.']};
   }
   const expected=previousDays(input.day,7);
   const recent=expected.map(d=>input.history.find(h=>h.day===d));
   const complete=recent.every(h=>h?.completeLog&&h.reliable&&Number.isFinite(h.kcal)&&h.kcal>0&&Number.isFinite(h.supplemental)&&h.supplemental>=0&&h.supplemental<=h.kcal);
   const historyRatio=complete?recent.reduce((s,h)=>s+h!.supplemental,0)/recent.reduce((s,h)=>s+h!.kcal,0):null;
   const treatLimit=Math.min(50,Math.max(0,Math.floor(Number.isFinite(input.treatLimit)?input.treatLimit:0)));
-  const served=input.served??[];
-  if(served.some(r=>!r.food.verified||r.food.kcalPerServing===null||r.food.adequacy==='unknown')){
+  if(served.some(r=>!r.food.verified||r.food.kcalPerServing===null||!Number.isFinite(r.food.kcalPerServing)||r.food.kcalPerServing<0||r.food.adequacy==='unknown'||!Number.isFinite(r.offered)||!Number.isFinite(r.discarded)||r.offered<0||r.discarded<0||r.discarded>r.offered)){
     return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Remaining-day calculation unavailable: previously served food has unverified nutritional data.']};
   }
   const reserved=served.reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
@@ -35,7 +37,7 @@ export function plan(input:PlanInput):PlanResult {
         const items=[...core,{meal:'lunch',category:'chase',quantity:Math.ceil(treats/2)},{meal:'dinner',category:'chase',quantity:Math.floor(treats/2)}] as PlanItem[];
         (['breakfast','lunch','dinner'] as const).forEach((meal,i)=>{if(mask&(1<<i))items.push({meal,category:'lickable',quantity:1});});
         if(fourth)items.push({meal:'fourth',category:fourth,quantity:1});
-        const future=items.filter(item=>!served.some(r=>r.meal===item.meal&&r.food.category===item.category));
+        const future=remaining(items);
         const futureTreats=future.filter(i=>i.category==='chase').reduce((sum,i)=>sum+i.quantity,0);
         if(futureTreats>Math.max(0,treatLimit-servedTreats)&&futureTreats>future.filter(i=>i.category==='chase').length)continue;
         let kcal=reserved,supplemental=reservedSupplemental;
@@ -51,7 +53,7 @@ export function plan(input:PlanInput):PlanResult {
   }
   if(!best)return {items:core,kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
   if(served.length)best.reasons.push('Previously offered food less documented discards is reserved conservatively; suggestions omit already served meal/category pairs.');
-  best.reasons.push('Preserves breakfast and primary meals with lunch and dinner enrichment.');
+  best.reasons.push('Preserves remaining primary meals and enrichment opportunities; elapsed meals are not reassigned.');
   if(historyRatio!==null&&historyRatio>.1)best.reasons.push('Reliable recent supplemental intake exceeds the configured 10% guideline; prioritizes composition without increasing energy to dilute supplemental intake.');
   if(historyRatio===null)best.reasons.push('Insufficient reliable history; no history-based adjustment.');
   if(!best.feasible)best.reasons.push('No enumerated combination meets all reference objectives; review product choices and targets.');
