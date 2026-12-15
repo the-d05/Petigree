@@ -7,6 +7,7 @@ worker.addEventListener('install',event=>{event.waitUntil(caches.open(cacheName)
 worker.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('petigree-static-')&&key!==cacheName)await caches.delete(key);await worker.clients.claim();})());});
 worker.addEventListener('fetch',event=>{
  const url=new URL(event.request.url);
+ if(event.request.method==='GET'&&url.origin===worker.location.origin&&event.request.mode==='navigate'){event.respondWith(fetch(event.request).catch(async()=>{const cache=await caches.open(cacheName);return await cache.match('/offline.html')||new Response('Offline',{status:503});}));return;}
  if(event.request.method!=='GET'||url.origin!==worker.location.origin||!assets.includes(url.pathname))return;
  // Never cache private HTML, API responses or credentials.
  event.respondWith((async()=>{const cache=await caches.open(cacheName);return await cache.match(event.request)||fetch(event.request);})());
