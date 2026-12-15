@@ -202,6 +202,19 @@ try{
  assert.deepEqual((await waitForRevision(extra.revision)).records,beforeExtra.records);
  await testRetention(page);
  await testReconnect(page);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ const privacy=page.getByRole('region',{name:'Feeding history privacy'});
+ await privacy.getByRole('button',{name:'Preview feeding history deletion'}).click();
+ const removeFeeding=privacy.getByRole('button',{name:'Permanently delete feeding history'});
+ await removeFeeding.waitFor();
+ assert(await removeFeeding.isDisabled());
+ await privacy.getByRole('checkbox').check();
+ await removeFeeding.click();
+ await privacy.getByText('Feeding history deleted.',{exact:true}).waitFor();
+ const reset=await readLedger();assert(reset.generation);assert.deepEqual(reset.events,[]);assert.deepEqual(reset.records,{});
+ await page.getByRole('button',{name:'Feeding',exact:true}).click();
+ await breakfast.getByRole('button',{name:'Paté serve',exact:true}).click();
+ const newState=await waitForRevision(reset.revision);assert.equal(newState.generation,reset.generation);
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{

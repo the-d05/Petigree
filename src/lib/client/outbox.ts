@@ -1,5 +1,5 @@
 import type {Action,Ledger} from '../domain/feeding';
-export interface Pending {eventId:string;at:string;expected:number;action?:Action;reverse?:string}
+export interface Pending {generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}
 function openDb():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open('petigree-outbox',2);
@@ -25,6 +25,7 @@ export async function deliver(request:Pending):Promise<Ledger>{
  if(res.status===409||res.status===400)throw new SyncConflict('Pending feeding record requires reconciliation');
  if(!res.ok)throw Error('Server unavailable');
  const ledger=await res.json() as Ledger;
+ if(ledger.generation!==request.generation)throw new SyncConflict('Feeding history was reset');
  if(!ledger.events?.some(e=>e.id===request.eventId))throw Error('Server acknowledgment missing');
  await removePending(request.eventId);
  return ledger;
@@ -61,7 +62,7 @@ export function readSnapshot<P>(){
  });
 }
 export function mayRefresh(current:OfflineSnapshot<unknown>|undefined,next:OfflineSnapshot<unknown>,enable:boolean){
- return next.expires>Date.now()&&(enable||!!current&&current.expires===next.expires&&current.ledger.revision<=next.ledger.revision);
+ return next.expires>Date.now()&&(enable||!!current&&current.expires===next.expires&&current.ledger.generation===next.ledger.generation&&current.ledger.revision<=next.ledger.revision);
 }
 export function saveSnapshot<P>(value:OfflineSnapshot<P>,enable=false){
  return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{
@@ -72,6 +73,7 @@ export async function clearSnapshot(){await transact('readwrite',s=>s.delete('fe
 
 // Stage every entry against the latest server state before replacing any queue item.
 export function restage(base:Ledger,entries:Pending[],preview:(state:Ledger,entry:Pending)=>Ledger){
+ if(entries.some(entry=>entry.generation!==base.generation))throw new SyncConflict('Feeding history was reset. Discard entries from the previous history.');
  let state=base;
  return entries.map(entry=>{
   const next={...entry,expected:state.revision};
@@ -82,7 +84,7 @@ export function restage(base:Ledger,entries:Pending[],preview:(state:Ledger,entr
 export function replaceReviewed(reviewed:Pending[],next:Pending[]){
  return guarded('requests',s=>s.getAll(),(store,rows)=>{
   const actual=rows as Pending[];
-  if(!sameQueue(actual.map(r=>r.eventId),reviewed)||actual.some(r=>r.expected!==reviewed.find(i=>i.eventId===r.eventId)?.expected))
+  if(!sameQueue(actual.map(r=>r.eventId),reviewed)||actual.some(r=>(r.expected!==reviewed.find(i=>i.eventId===r.eventId)?.expected||r.generation!==reviewed.find(i=>i.eventId===r.eventId)?.generation)))
    throw Error('Pending records changed. Review again.');
   for(const request of next)store.put(request);
  });

@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -24,10 +25,11 @@ export class Store {
   const state=JSON.parse(String(row.body)) as Ledger;
   return {...state,records:Object.assign(Object.create(null),state.records)};
  }
- mutate(request:{eventId:string;at:string;expected:number;action?:Action;reverse?:string}):Ledger {
+ mutate(request:{generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}):Ledger {
   this.db.exec('BEGIN IMMEDIATE');
   try {
    const prior=this.read();
+   if(request.generation!==prior.generation)throw Error('Feeding history generation conflict. Discard pre-reset pending entries.');
    const received=new Date();
    const captured=Date.parse(request.at);
    if(!Number.isFinite(captured)||captured>received.getTime()+300_000) throw Error("Check device clock. Event time is invalid or more than five minutes ahead.");
@@ -40,6 +42,22 @@ export class Store {
    }
    this.db.exec('COMMIT');return next;
   } catch(error){this.db.exec('ROLLBACK');throw error;}
+ }
+ // The caller supplies a preview verifier, evaluated under the same write transaction.
+ eraseFeedingHistory(verify:(prior:Ledger)=>boolean):boolean{
+  return this.transaction(()=>{
+   const prior=this.read();if(!verify(prior))return false;
+   const plans=this.setting<unknown[]>('plan-snapshots',[]);
+   const marks=this.setting<Record<string,unknown>>('complete-days',{});
+   const next:Ledger={...emptyLedger(),revision:prior.revision+1,generation:randomUUID()};
+   this.db.prepare('DELETE FROM event_log').run();
+   this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(next.revision,JSON.stringify(next));
+   this.setSetting('complete-days',{});
+   this.setSetting('plan-snapshots',[]);
+   const history=this.setting<unknown[]>('feeding-removals',[]);
+   this.setSetting('feeding-removals',[...history,{deletedAt:new Date().toISOString(),records:Object.keys(prior.records).length,events:prior.events.length,plans:plans.length,markedDays:Object.keys(marks).length}]);
+   return true;
+  });
  }
  setting<T>(key:string,fallback:T):T {
   const row=this.db.prepare('SELECT body FROM settings WHERE key=?').get(key);

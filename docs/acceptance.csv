@@ -123,4 +123,5 @@ E04.01,E04,Backup retention and offline trust accepted,household,external,extern
 X01.01,X01,Ambient scene custom likeness blend and label photo,product-baseline.md,optional,optional,optional,optional
 X02.01,X02,Inventory cost MQTT extra pets and mineral optimization,product-baseline.md,optional,optional,optional,optional
 C06.05,C06,Concurrent retention preference edits and changed-away-and-back policies cannot silently override or reuse previews,retention.ts,gap,revision absent,unverified,New regression tests pending hosted CI
-C06.06,C06,Explicit privacy disposition for feeding ledger and derived snapshots with backup and offline recovery safeguards,retention.ts,gap,Care deletion only,unverified,Feeding erasure not implemented; must preserve reconciliation and prevent stale replay
+C06.06,C06,Explicit privacy disposition for feeding ledger and derived snapshots with backup and offline recovery safeguards,retention.ts,gap,Care deletion only,unverified,Whole-ledger deletion and derived data cleanup implemented; exact candidate tests pending.
+C06.07,C06,Feeding erase is session-bound and atomic with no stale queue replay after generation change,store.ts,gap,No generation barrier,unverified,Generation guard and synthetic transaction and browser tests added; hosted results pending.

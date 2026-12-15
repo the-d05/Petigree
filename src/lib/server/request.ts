@@ -9,4 +9,4 @@ const action=z.discriminatedUnion('type',[
  z.object({type:z.literal('remove'),id,consumed:quantity.nullable()}).strict(),
  z.object({type:z.literal('finalize'),id}).strict()
 ]);
-export const eventRequest=z.object({eventId:id,at:z.string().datetime({offset:true}),expected:z.number().int().nonnegative(),action:action.optional(),reverse:id.optional()}).strict().refine(x=>Boolean(x.action)!==Boolean(x.reverse),'Specify one action or reversal');
+export const eventRequest=z.object({generation:z.string().uuid().optional(),eventId:id,at:z.string().datetime({offset:true}),expected:z.number().int().nonnegative(),action:action.optional(),reverse:id.optional()}).strict().refine(x=>Boolean(x.action)!==Boolean(x.reverse),'Specify one action or reversal');

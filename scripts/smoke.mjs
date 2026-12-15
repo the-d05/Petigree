@@ -108,6 +108,20 @@ try{
   assert.equal((await recoveredPlan.json()).id,beforeBackup.id);
   const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{cookie:restoreCookie}});assert.equal((await restoredCare.json())[0].id,correction.id);
  }finally{recovery.kill();await new Promise(r=>{if(recovery.exitCode!==null||recovery.signalCode!==null)r();else recovery.once('exit',r);});}
+ const preErase=await (await request('/api/export')).json();
+ const erasePreview=await (await request('/api/feeding-retention',{method:'POST'})).json();
+ assert.equal(erasePreview.events,2);
+ assert.equal((await request('/api/feeding-retention',{method:'DELETE',body:JSON.stringify({token:erasePreview.token,confirm:false})})).status,400);
+ assert.equal((await request('/api/feeding-retention',{method:'DELETE',body:JSON.stringify({token:erasePreview.token,confirm:true})})).status,204);
+ const erased=await (await request('/api/export')).json();
+ assert.equal(erased.ledger.revision,3);assert(erased.ledger.generation);
+ assert.deepEqual(erased.ledger.events,[]);assert.deepEqual(erased.ledger.records,{});
+ assert.deepEqual(erased.planSnapshots,[]);assert.deepEqual(erased.completeDays,{});
+ assert.deepEqual(erased.care,preErase.care);assert.deepEqual(erased.attachments,preErase.attachments);
+ assert.equal(erased.feedingRemovals[0].events,2);
+ assert.equal((await post({...event,expected:3})).status,409);
+ const fresh=await post({...event,eventId:randomUUID(),expected:3,generation:erased.ledger.generation,action:{...event.action,id:randomUUID()}});
+ assert.equal(fresh.status,200);assert.equal((await fresh.json()).revision,4);
  for(let i=0;i<8;i++){const denied=await request('/api/session/login',{method:'POST',headers:{authorization:'Basic invalid'}});assert.equal(denied.status,401);}
  const throttled=await request('/api/session/login',{method:'POST',headers:{authorization}});assert.equal(throttled.status,429);assert.equal(throttled.headers.get('retry-after'),'60');
  const entries=logs.split('\n').filter(line=>line.startsWith('{')).map(line=>JSON.parse(line));

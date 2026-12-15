@@ -43,3 +43,11 @@ it('replays a reviewed offline batch without overwriting independent server reco
  expect(()=>restage(server,entries.slice(1),preview)).toThrow();
  expect(entries[0].expected).toBe(0);
 });
+
+it('cannot rebase pre-erasure requests onto a new generation even with matching revisions',()=>{
+ const fresh={...emptyLedger(),generation:'new',revision:10};
+ const old={...request,expected:10};
+ expect(()=>restage(fresh,[old],()=>{throw Error('must not preview');})).toThrow('Feeding history was reset');
+ const snapshot={ledger:fresh,profile:{},completeDays:[],expires:Date.now()+10000};
+ expect(mayRefresh(snapshot,{...snapshot,ledger:{...fresh,generation:'old',revision:50}},false)).toBe(false);
+});

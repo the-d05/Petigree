@@ -1,5 +1,6 @@
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {database} from './db';
+import type {Ledger} from '$lib/domain/feeding';
 import {careAudit} from './care';
 import {attachmentArchive,attachmentDeletionAudit} from './attachments';
 
@@ -57,5 +58,24 @@ export function removeCare(id:string|undefined,token:string,session:string){
    ...linked.map(f=>({id:f.id,deletedAt,reason:'Care record removal'}))]);
   db.setSetting('care-removals',[...removals(),{ids:[...ids],deletedAt,attachments:linked.length}]);
   return true;
+ });
+}
+
+export const feedingRemovals=()=>database().setting<{deletedAt:string;records:number;events:number;plans:number;markedDays:number}[]>('feeding-removals',[]);
+function feedingSelection(state:Ledger,stamp:number,session:string){
+ const plans=database().setting<{id:string}[]>('plan-snapshots',[]);
+ const marks=database().setting<Record<string,unknown>>('complete-days',{});
+ const counts={records:Object.keys(state.records).length,events:state.events.length,plans:plans.length,markedDays:Object.keys(marks).length};
+ const tag=createHmac('sha256',key).update(JSON.stringify(['feeding-reset',stamp,session,state.generation??null,state.revision,plans.map(p=>p.id),marks])).digest('hex');
+ return {...counts,token:stamp+'.'+tag};
+}
+export function previewFeeding(session:string){return feedingSelection(database().read(),Date.now(),session);}
+export function removeFeeding(token:string,session:string){
+ if(!/^\d{13}\.[a-f0-9]{64}$/.test(token))return false;
+ const stamp=Number(token.split('.')[0]),now=Date.now();
+ if(stamp>now||now-stamp>300000)return false;
+ return database().eraseFeedingHistory(state=>{
+  const current=feedingSelection(state,stamp,session);
+  return (current.records+current.events+current.plans+current.markedDays)>0&&timingSafeEqual(Buffer.from(token),Buffer.from(current.token));
  });
 }

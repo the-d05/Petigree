@@ -2,7 +2,7 @@ import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {Store} from './store';
 import {addCare,careRecords,careAudit} from './care';
 import {addAttachment,attachmentArchive,attachmentDeletionAudit} from './attachments';
-import {preview,removeCare,removals,policy,savePolicy} from './retention';
+import {preview,removeCare,removals,policy,savePolicy,previewFeeding,removeFeeding,feedingRemovals} from './retention';
 let db:Store;
 vi.mock('./db',()=>({database:()=>db}));
 beforeEach(()=>{db=new Store(':memory:');});
@@ -64,4 +64,25 @@ it('rejects concurrent retention policy edits and invalidates a preview even if 
  expect(savePolicy(30,2)).toEqual({days:30,revision:3});
  expect(removeCare(undefined,p.token,'device')).toBe(false);
  expect(careAudit()).toEqual([a]);
+});
+
+it('erases the whole feeding ledger and derivatives atomically, preserving care and preventing stale replay',()=>{
+ const care=entry();addCare(care);
+ const request={eventId:'old-event',at:'2020-01-01T12:00:00Z',expected:0,action:{type:'serve' as const,id:'old-serving',petId:'default',meal:'breakfast' as const,offered:1,food:{id:'v1',category:'pate' as const,kcalPerServing:32,adequacy:'complete' as const,verified:true}}};
+ db.mutate(request);
+ db.setSetting('complete-days',{'2020-01-01':{revision:1,zone:'UTC'}});
+ db.setSetting('plan-snapshots',[{id:'plan'}]);
+ const p=previewFeeding('device');expect(p).toMatchObject({records:1,events:1,plans:1,markedDays:1});
+ expect(removeFeeding(p.token,'other')).toBe(false);
+ const setter=vi.spyOn(db,'setSetting').mockImplementationOnce(()=>{throw Error('simulated reset failure');});
+ expect(()=>removeFeeding(p.token,'device')).toThrow('simulated');setter.mockRestore();
+ expect(db.read().events).toHaveLength(1);
+ expect(removeFeeding(p.token,'device')).toBe(true);
+ const fresh=db.read();expect(fresh.revision).toBe(2);expect(fresh.events).toEqual([]);expect(Object.keys(fresh.records)).toEqual([]);expect(fresh.generation).toBeTruthy();
+ expect(db.setting('complete-days',null)).toEqual({});expect(db.setting('plan-snapshots',null)).toEqual([]);
+ expect(careAudit()).toEqual([care]);expect(feedingRemovals()[0]).toMatchObject({records:1,events:1,plans:1,markedDays:1});
+ expect(()=>db.mutate({...request,expected:fresh.revision})).toThrow('generation conflict');
+ expect(removeFeeding(p.token,'device')).toBe(false);
+ const next=db.mutate({...request,eventId:'new-event',generation:fresh.generation,expected:fresh.revision,action:{...request.action,id:'new-serving'}});
+ expect(next.generation).toEqual(fresh.generation);expect(next.revision).toBe(3);
 });

@@ -27,7 +27,7 @@ export type Action =
   | { type: 'remove'; id: string; consumed: number | null };
 export interface Change { id: string; before: FoodRecord | null; after: FoodRecord | null }
 export interface Event { id: string; at: string; revision: number; changes: readonly Change[]; fingerprint: string; reverses?: string }
-export interface Ledger { revision: number; records: Readonly<Record<string,FoodRecord>>; events: readonly Event[] }
+export interface Ledger { generation?: string; revision: number; records: Readonly<Record<string,FoodRecord>>; events: readonly Event[] }
 export const emptyLedger = (): Ledger => ({revision:0,records:Object.create(null),events:[]});
 function requireCondition(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -52,7 +52,7 @@ function apply(state:Ledger,event:Event):Ledger {
     if(change.after) {validate(change.after);records[change.id]=change.after;}
     else delete records[change.id];
   }
-  return {revision:event.revision,records,events:[...state.events,event]};
+  return {...state,revision:event.revision,records,events:[...state.events,event]};
 }
 // Canonical JSON for retry identity. Transport validation must reject non-JSON inputs.
 function canonical(value: unknown): string {
