@@ -16,20 +16,38 @@ export interface Serving {
   offered: number;
   consumed: number | null;
   discarded: number;
+  unresolved?: number;
+  confidence?: 'unknown' | 'observed' | 'assumed';
+  finalizedAt?: string | null;
 }
 export function summarize(servings: readonly Serving[]) {
-  let kcal = 0, supplemental = 0, unknownAdequacy = 0, outstanding = 0;
+  let observed = 0, assumed = 0, supplemental = 0, unknownAdequacy = 0;
+  let outstanding = 0, unresolvedKcal = 0, unverifiedKcal = 0, unknownEnergyCount = 0;
   let reliable = true;
   for (const s of servings) {
     const c = s.food.kcalPerServing;
-    if (c === null || !Number.isFinite(c) || c < 0 || !s.food.verified || s.consumed === null) { reliable = false; continue; }
-    kcal += s.consumed * c;
-    outstanding += Math.max(0, s.offered - s.consumed - s.discarded) * c;
-    if (s.food.adequacy === 'supplemental') supplemental += s.consumed * c;
-    if (s.food.adequacy === 'unknown') { unknownAdequacy += s.consumed * c; reliable = false; }
+    if (c === null || !Number.isFinite(c) || c < 0) {
+      unknownEnergyCount++; reliable = false; continue;
+    }
+    const consumed = (s.consumed ?? 0) * c;
+    const unresolved = s.unresolved ?? 0;
+    const remaining = Math.max(0, s.offered - (s.consumed ?? 0) - s.discarded - unresolved);
+    if (s.finalizedAt) unresolvedKcal += remaining*c;
+    else outstanding += remaining*c;
+    unresolvedKcal += unresolved*c;
+    if (s.confidence === 'assumed') { assumed += consumed; reliable = false; }
+    else if (s.confidence === 'observed') observed += consumed;
+    else { assumed += consumed; reliable = false; }
+    if (!s.food.verified) { unverifiedKcal += consumed; reliable = false; }
+    if (s.consumed === null || unresolved > 0 || remaining > 0) reliable = false;
+    if (s.food.adequacy === 'supplemental') supplemental += consumed;
+    if (s.food.adequacy === 'unknown') { unknownAdequacy += consumed; reliable = false; }
   }
-  return { kcal, supplemental, unknownAdequacy, outstanding, reliable,
-    supplementalFraction: reliable && kcal > 0 ? supplemental / kcal : null };
+  const kcal = observed + assumed;
+  return { kcal, observed, assumed, supplemental, unknownAdequacy, outstanding,
+    unresolvedKcal, unverifiedKcal, unknownEnergyCount, reliable,
+    projectedKcal: kcal + outstanding,
+    supplementalFraction: unknownEnergyCount===0 && unknownAdequacy===0 && kcal>0 ? supplemental/kcal : null };
 }
 export interface DailyTotal { day: string; completeLog: boolean; reliable: boolean; kcal: number; supplemental: number }
 export function rollingTrend(days: readonly DailyTotal[], expectedDays: number) {
