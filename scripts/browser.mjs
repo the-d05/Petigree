@@ -34,7 +34,7 @@ try{
  await page.getByRole('button',{name:'Settings',exact:true}).click();
  await page.getByRole('textbox',{name:'Pet name'}).fill('Unsaved test name');
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
- assert.equal(await page.getByRole('heading',{level:1}).innerText(),'Petigree My pet');
+ assert.equal((await page.getByRole('heading',{level:1}).innerText()).replace(/\s+/g,' ').trim(),'Petigree My pet');
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  await page.getByRole('button',{name:/Treats.*7 \/ 7/}).waitFor();
  await page.getByRole('button',{name:'Reverse latest change'}).click();
