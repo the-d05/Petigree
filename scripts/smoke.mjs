@@ -46,6 +46,14 @@ try{
  assert.equal((await correct(correction)).status,200);
  assert.equal((await correct({...correction,id:randomUUID()})).status,400);
  const exported=await (await request('/api/export')).json();assert.equal(exported.care.length,1);assert.equal(exported.careAudit.length,2);assert.equal(exported.careAudit[0].id,original.id);
+ const document=new FormData();document.set('careId',correction.id);document.set('file',new Blob(['%PDF-1.4\nSynthetic fixture'],{type:'application/pdf'}),'fixture.pdf');
+ const upload=await fetch(origin+'/api/attachments',{method:'POST',headers:{authorization,origin},body:document});
+ assert.equal(upload.status,200);const attachment=(await upload.json())[0];assert.equal(attachment.name,'fixture.pdf');
+ const download=await request('/api/attachments/'+attachment.id);assert.equal(download.status,200);assert.equal(await download.text(),'%PDF-1.4\nSynthetic fixture');
+ assert.equal((await fetch(origin+'/api/attachments/'+attachment.id)).status,401);
+ const invalid=new FormData();invalid.set('careId',correction.id);invalid.set('file',new Blob(['<html>bad</html>']),'bad.pdf');
+ assert.equal((await fetch(origin+'/api/attachments',{method:'POST',headers:{authorization,origin},body:invalid})).status,400);
+ const archive=await (await request('/api/export')).json();assert.equal(archive.attachments[0].sha256,attachment.sha256);
  const undo=await post({eventId:randomUUID(),at:new Date().toISOString(),expected:1,reverse:event.eventId});
  assert.equal(undo.status,200);assert.equal(Object.keys((await undo.json()).records).length,0);
  const stream=await request('/api/ledger/stream');assert.equal(stream.status,200);const reader=stream.body.getReader();const chunk=await reader.read();assert.match(new TextDecoder().decode(chunk.value),/"revision":2/);await reader.cancel();
