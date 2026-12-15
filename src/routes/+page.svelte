@@ -26,7 +26,6 @@
  let treatCount=$state(1);
  let treatMeal=$state<Meal|null>(null);
  let dryMeal=$state<Meal|null>(null);
- let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
  type Product=FoodVersion & {name:string;source:string;servingUnit:string};
  type Care={id:string;kind:string;at:string;title:string;notes:string;weightKg?:number;bcs?:number;dueAt:string|null;supersedes?:string;correctionReason?:string};
@@ -41,6 +40,7 @@
  const glyph:Record<Category,string>={pate:'▤',dry:'◒',chase:'✦',lickable:'▯'};
  let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':'serving'}])) as Record<Category,Product>);
  let records=$derived(Object.values(ledger.records));
+ let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
  let recommendation=$derived(day?plan({foods,target:savedTarget,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit}):null);
@@ -85,7 +85,7 @@
   if(category==='dry'){dryMeal=meal;return;}
   const r=existing(meal,category);
   if(r&&meal!=='bonus'){const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
-  void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1,...(category==='dry'?{dryMode:'top-up' as const}:{})});
+  void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1});
  }
  function serveTreats(){if(treatMeal===null||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});treatMeal=null;}
  function down(e:PointerEvent,r:FoodRecord|undefined){
