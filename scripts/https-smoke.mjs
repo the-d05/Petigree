@@ -13,7 +13,7 @@ const host='127.0.0.1',backend=31986,port=31987,origin='https://'+host+':'+port;
 let child,proxy;
 function request(path,{method='GET',headers={},body,stream=false}={}){
  return new Promise((resolve,reject)=>{
-  const req=tlsRequest(origin+path,{method,headers,ca:certificate,timeout:10000},res=>{
+  const req=tlsRequest(origin+path,{method,headers,ca:certificate,timeout:10000,agent:false},res=>{
    if(stream){resolve(res);return;}
    const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks).toString()}));res.on('error',reject);
   });
@@ -29,10 +29,13 @@ try{
   const headers={...req.headers,host:host+':'+port,'x-forwarded-proto':'https','x-forwarded-host':host+':'+port};
   delete headers['forwarded'];
   const upstream=upstreamRequest({host,port:backend,method:req.method,path:req.url,headers},response=>{
+   // A declared-length rejection can arrive before the client finishes uploading.
+   // Drain the client request rather than leaving a partial body on a reused socket.
+   if(response.statusCode===413){req.unpipe(upstream);req.resume();}
    res.writeHead(response.statusCode,response.headers);response.pipe(res);
   });
   upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
-  res.on('close',()=>upstream.destroy());req.pipe(upstream);
+  res.on('close',()=>upstream.destroy());upstream.flushHeaders();req.pipe(upstream);
  });
  await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(port,host,resolve);});
  child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:host,PORT:String(backend),ORIGIN:origin,BODY_SIZE_LIMIT:'6M',PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'synthetic.sqlite')},stdio:'inherit'});
@@ -58,8 +61,9 @@ try{
  const ledger=await request('/api/ledger',{headers:auth});assert.equal(ledger.status,200);security(ledger);
  const foreign=await request('/api/session/logout',{method:'POST',headers:{cookie:session,origin:'https://foreign.invalid'}});
  assert.equal(foreign.status,403);security(foreign);
- const excessive=Buffer.alloc(6*1024*1024+1,32);
- const oversized=await request('/api/ledger',{method:'POST',headers:{...auth,'content-type':'application/json','content-length':excessive.length},body:excessive});
+ // The declared-length guard must respond before receiving or parsing any body.
+ // Do not race a multi-megabyte upload against an early connection close.
+ const oversized=await request('/api/ledger',{method:'POST',headers:{...auth,'content-type':'application/json','content-length':6*1024*1024+1,connection:'close'}});
  assert.equal(oversized.status,413);security(oversized);
  assert.equal(JSON.parse((await request('/api/ledger',{headers:auth})).body).revision,0);
  const sse=await request('/api/ledger/stream',{headers:auth,stream:true});assert.equal(sse.statusCode,200);

@@ -111,7 +111,7 @@ A08.02,A08,Restart restored copy with expected ledger and care state,backup.mjs,
 A08.03,A08,Recovered attachment bytes match original hash,backup.mjs,unverified,attachment restore verification missing,tested,smoke.mjs
 A09.01,A09,Reproducible dependency installation,package-lock.json,tested,npm ci,tested,npm ci
 A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit --omit=dev,tested,npm audit --omit=dev
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,tested,Exact application candidate c0e1dfd73d1d2b888daf2b2eba13a9d6297d9e03 passed hosted run 49628676615.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,Run 105 passed; repeat run 106 failed mandatory TLS gate. New candidate requires full CI.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -129,6 +129,6 @@ C06.08,C06,Disconnected device cannot restage old feeding entries and clears sna
 C06.09,C06,Feeding deletion preview fails on changed ledger or plans and expiry,retention.test.ts,gap,Limited preview test,tested,Run 49627459436 passed adversarial unit tests.
 A06.05,A06,Security headers apply to authorization failures and public shell as well as private success,hooks.server.ts,gap,Early responses bypassed headers,tested,Run 105 passed synthetic HTTPS security headers on success and denial.
 A06.06,A06,Established event stream closes after session revocation,ledger/stream,gap,Only initial connection authenticated,tested,Run 105 passed revoked session stream termination.
-A06.07,A06,Canonical HTTPS proxy enforces secure cookies origin and request body limit,scripts/https-smoke.mjs,unverified,Only loopback HTTP previously tested,tested,Run 105 passed synthetic HTTPS cookie origin and oversized body assertions.
+A06.07,A06,Canonical HTTPS proxy enforces secure cookies origin and request body limit,scripts/https-smoke.mjs,unverified,Only loopback HTTP previously tested,unverified,Run 106 early 413 logged but proxy client ECONNRESET; fixture corrected and rerun required.
 F03.08,F03,Pointer angle uses rendered SVG center and all portion actions fit standard mobile viewport,+page.svelte,gap,Dialog center and concealed removal action,tested,Run 105 passed browser and visual geometry tests; screenshot artifact 16920299498 reviewed at three widths.
 A09.04,A09,Full build and test dependency advisory review and reproducible browser toolchain,scripts/dependency-review.mjs,gap,Production-only audit and unlocked browser installation,unverified,Read-only candidate generation and validation added; exact advisory review and lock promotion pending.
