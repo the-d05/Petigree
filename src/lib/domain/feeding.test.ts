@@ -1,0 +1,38 @@
+import { describe, it, expect } from 'vitest';
+import { emptyLedger, execute, reverseLatest, foodLabels } from './feeding';
+import type { FoodVersion } from './nutrition';
+const food:FoodVersion={id:'test-v1',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true};
+const at='2026-01-01T12:00:00Z';
+const serve=(id:string, f=food)=>({type:'serve' as const,id,petId:'fictional-pet',food:f,meal:'breakfast' as const,offered:1});
+describe('feeding ledger',()=>{
+ it('uses approved labels',()=>{expect(foodLabels.chase).toBe('Treats');expect(foodLabels.lickable).toBe('Licky');});
+ it('records offered without asserting consumption',()=>{const s=execute(emptyLedger(),serve('a'),'e1',at);expect(s.records.a.consumed).toBeNull();});
+ it('finalizes preceding category and atomically undoes',()=>{
+  const a=execute(emptyLedger(),serve('a'),'e1',at);
+  const b=execute(a,serve('b'),'e2',at);
+  expect(b.records.a.confidence).toBe('assumed');
+  const c=reverseLatest(b,'e3',at);
+  expect(c.records.a).toEqual(a.records.a);expect(c.records.b).toBeUndefined();
+  expect(reverseLatest(c,'e4',at).records).toEqual(b.records);
+ });
+ it('preserves observed fraction',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  s=execute(s,{type:'observe',id:'a',consumed:.875},'e2',at);
+  s=execute(s,serve('b'),'e3',at);
+  expect(s.records.a.consumed).toBe(.875);
+  expect(s.records.a.confidence).toBe('observed');
+ });
+ it('does not finalize unrelated dry food',()=>{
+  const dry:FoodVersion={...food,id:'dry-v1',category:'dry'};
+  let s=execute(emptyLedger(),{...serve('dry',dry),dryMode:'top-up'},'e1',at);
+  s=execute(s,serve('pate'),'e2',at);
+  expect(s.records.dry.finalizedAt).toBeNull();
+ });
+ it('rejects stale revision, duplicate ID and excess consumption',()=>{
+  const s=execute(emptyLedger(),serve('a'),'e1',at);
+  expect(()=>execute(s,serve('b'),'e2',at,0)).toThrow('Revision conflict');
+  expect(()=>execute(s,serve('b'),'e1',at)).toThrow('Duplicate event');
+  expect(()=>execute(s,{type:'observe',id:'a',consumed:2},'e2',at)).toThrow('Quantity exceeds');
+ });
+ it('rejects pate in Bonus',()=>{expect(()=>execute(emptyLedger(),{...serve('a'),meal:'bonus'},'e1',at)).toThrow('Category not permitted');});
+});
