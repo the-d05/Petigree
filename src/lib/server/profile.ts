@@ -1,0 +1,17 @@
+import {z} from 'zod';
+import {database} from './db';
+const categories=['pate','dry','chase','lickable'] as const;
+const product=z.object({id:z.string().min(1).max(128),name:z.string().min(1).max(160),category:z.enum(categories),kcalPerServing:z.number().finite().nonnegative().nullable(),adequacy:z.enum(['complete','supplemental','unknown']),verified:z.boolean(),source:z.string().max(2048),servingUnit:z.string().min(1).max(80)}).strict().refine(p=>!p.verified||(p.kcalPerServing!==null&&p.adequacy!=='unknown'&&p.source.trim().length>0),'Verified products require energy, adequacy and provenance');
+export const profileSchema=z.object({name:z.string().min(1).max(100),zone:z.string().min(1).max(100).refine(v=>{try{new Intl.DateTimeFormat('en',{timeZone:v});return true}catch{return false}},'Invalid timezone'),foods:z.object({pate:product,dry:product,chase:product,lickable:product}).strict()}).strict().superRefine((p,ctx)=>{for(const c of categories)if(p.foods[c].category!==c)ctx.addIssue({code:z.ZodIssueCode.custom,path:['foods',c],message:'Category mismatch'});});
+export type Profile=z.infer<typeof profileSchema>;
+export const initialProfile:Profile={name:'My pet',zone:'America/New_York',foods:Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',name:category,category,kcalPerServing:null,adequacy:'unknown',verified:false,source:'',servingUnit:category==='chase'?'piece':'serving'}])) as Profile['foods']};
+export function getProfile():Profile{return database().setting('profile',initialProfile);}
+export function saveProfile(input:unknown):Profile{
+ const next=profileSchema.parse(input),old=getProfile();
+ for(const c of categories){
+  const a=old.foods[c],b=next.foods[c];
+  const {id:oldId,...oldValues}=a,{id:newId,...newValues}=b;
+  b.id=JSON.stringify(oldValues)===JSON.stringify(newValues)?oldId:crypto.randomUUID();
+ }
+ database().setSetting('profile',next);return next;
+}
