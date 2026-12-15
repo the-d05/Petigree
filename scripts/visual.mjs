@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
@@ -14,7 +14,8 @@ try{
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
- const output=await mkdtemp(join(tmpdir(),'petigree-captures-'));
+ const output=process.env.PETIGREE_VISUAL_DIR??await mkdtemp(join(tmpdir(),'petigree-captures-'));
+ await mkdir(output,{recursive:true});
  console.log(output);
  const failures=[];
  for(const [width,height] of [[1440,900],[800,1100],[360,800]]){
@@ -87,6 +88,12 @@ try{
   await panel.getByRole('checkbox').waitFor();
   await capture('RetentionPreview');
   await panel.getByRole('button',{name:'Cancel deletion'}).click();
+  const privacy=page.getByRole('region',{name:'Feeding history privacy'});
+  await privacy.getByRole('button',{name:'Preview feeding history deletion'}).click();
+  const deletion=privacy.getByRole('button',{name:'Permanently delete feeding history'});
+  await deletion.waitFor();assert(await deletion.isDisabled());
+  await privacy.scrollIntoViewIfNeeded();await capture('DialogFeedingRetention');
+  await privacy.getByRole('button',{name:'Cancel feeding deletion'}).click();
   for(const [name,path] of [['Report','/report'],['Emergency','/report/emergency']]){
    assert.equal((await page.goto(origin+path)).status(),200);
    await capture(name);

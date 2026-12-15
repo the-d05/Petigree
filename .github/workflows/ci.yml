@@ -28,5 +28,14 @@ jobs:
       - run: node scripts/browser.mjs
       - run: node scripts/household.mjs
       - run: node scripts/visual.mjs
+        env:
+          PETIGREE_VISUAL_DIR: ${{ runner.temp }}/petigree-visual
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-visual-captures
+          path: ${{ runner.temp }}/petigree-visual
+          if-no-files-found: warn
+          retention-days: 7
       - run: npm audit --omit=dev --json
         if: always()

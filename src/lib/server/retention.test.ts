@@ -86,3 +86,21 @@ it('erases the whole feeding ledger and derivatives atomically, preserving care 
  const next=db.mutate({...request,eventId:'new-event',generation:fresh.generation,expected:fresh.revision,action:{...request.action,id:'new-serving'}});
  expect(next.generation).toEqual(fresh.generation);expect(next.revision).toBe(3);
 });
+
+it('rejects changed feeding previews, expired tokens, and second use after reset',()=>{
+ const request={eventId:'e',at:'2020-01-01T12:00:00Z',expected:0,action:{type:'serve' as const,id:'s',petId:'default',meal:'breakfast' as const,offered:1,food:{id:'v1',category:'pate' as const,kcalPerServing:32,adequacy:'complete' as const,verified:true}}};
+ db.mutate(request);
+ const stale=previewFeeding('device');
+ db.mutate({eventId:'observe',at:'2020-01-01T13:00:00Z',expected:1,action:{type:'observe',id:'s',consumed:0.5}});
+ expect(removeFeeding(stale.token,'device')).toBe(false);
+ const stalePlan=previewFeeding('device');
+ db.setSetting('plan-snapshots',[{id:'new-plan'}]);
+ expect(removeFeeding(stalePlan.token,'device')).toBe(false);
+ vi.useFakeTimers();
+ const expired=previewFeeding('device');vi.advanceTimersByTime(300001);
+ expect(removeFeeding(expired.token,'device')).toBe(false);
+ expect(db.read().records.s.consumed).toBe(0.5);
+ const current=previewFeeding('device');
+ expect(removeFeeding(current.token,'device')).toBe(true);
+ expect(removeFeeding(current.token,'device')).toBe(false);
+});
