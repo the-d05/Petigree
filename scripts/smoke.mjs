@@ -41,6 +41,7 @@ try{
  const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);
  const report=await request('/report');assert.equal(report.status,200);const html=await report.text();assert.match(html,/Synthetic report entry/);assert.match(html,/&lt;script&gt;unsafe/);assert(!html.includes('<script>unsafe'));
  assert.match(html,/Not logged/);assert.equal((await fetch(origin+'/report')).status,401);
+ const emergency=await request('/report/emergency');assert.equal(emergency.status,200);assert.match(await emergency.text(),/Not a current medication list/);assert.equal((await fetch(origin+'/report/emergency')).status,401);
  const original=(await care.json())[0];
  const correction={...original,id:randomUUID(),supersedes:original.id,correctionReason:'Synthetic transcription correction',notes:'Corrected note'};
  const correct=body=>request('/api/care',{method:'POST',body:JSON.stringify(body)});
