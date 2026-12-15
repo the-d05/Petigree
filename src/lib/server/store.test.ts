@@ -12,3 +12,28 @@ describe('SQLite persistence',()=>{
   }finally{db.close();}
  });
 });
+
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+describe('schema migration',()=>{
+ it('adopts a populated unversioned database without losing records',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'petigree-migrate-')),path=join(dir,'legacy.sqlite');
+  try{
+   const legacy=new Store(path);
+   legacy.setSetting('migration-marker',{value:'retained'});
+   legacy.close();
+   const raw=new DatabaseSync(path);raw.exec('PRAGMA user_version=0');raw.close();
+   const migrated=new Store(path);
+   try{expect(migrated.setting('migration-marker',null)).toEqual({value:'retained'});}finally{migrated.close();}
+   const check=new DatabaseSync(path);
+   try{expect(check.prepare('PRAGMA user_version').get()!.user_version).toBe(1);}finally{check.close();}
+  }finally{rmSync(dir,{recursive:true,force:true});}
+ });
+ it('refuses an unsupported future schema',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'petigree-future-')),path=join(dir,'future.sqlite');
+  try{const raw=new DatabaseSync(path);raw.exec('PRAGMA user_version=99');raw.close();expect(()=>new Store(path)).toThrow('newer than this application');}
+  finally{rmSync(dir,{recursive:true,force:true});}
+ });
+});
