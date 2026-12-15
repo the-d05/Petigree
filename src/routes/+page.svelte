@@ -44,11 +44,13 @@
  let startX=0,startY=0,suppress=false;
  let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
+ let ready=$state(false);
+ let heldCount=$state(0);
  async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=ledger.revision)ledger=next;day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
  let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
  async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
  async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');completeDays=await res.json();}catch(e){error=String(e);}}
- async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;care=await c.json();await loadHistory();await refresh();}catch(e){error=String(e);}}
+ async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;care=await c.json();await loadHistory();await refresh();ready=true;}catch(e){error=String(e);}}
  function openTab(name:string){if(name==='Settings'&&tab!=='Settings'){draftName=petName;draftZone=zone;draftFoods=JSON.parse(JSON.stringify(foods));minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}tab=name;}
  async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:draftName,zone:draftZone,foods:draftFoods,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy}:null,treatLimit})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
  async function addCare(){try{const entry={id:crypto.randomUUID(),kind:careKind,at:new Date().toISOString(),title:careTitle,notes:careNotes,dueAt:careDue?new Date(careDue).toISOString():null,...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};const res=await fetch('/api/care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(entry)});if(!res.ok)throw Error('Invalid care entry');care=await res.json();careTitle='';careNotes='';careValue='';careDue='';}catch(e){error=String(e);}}
@@ -64,7 +66,7 @@
  async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0])await removePending(requests[0].eventId);blocked=false;await flush();}
  onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
-  if(busy||queued||blocked)return;busy=true;error='';
+  if(!ready||busy||queued||blocked)return;busy=true;error='';
   const request:Pending={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
   try{await enqueue(request);queued=1;ledger=await deliver(request);queued=0;}
   catch(e){blocked=e instanceof SyncConflict;error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
@@ -83,11 +85,11 @@
   suppress=false;if(!r||busy||e.button!==0)return;
   startX=e.clientX;startY=e.clientY;selected=false;previousAngle=null;
   const target=e.currentTarget as HTMLElement;
-  timer=setTimeout(()=>{suppress=true;held=r;fraction=r.consumed===null?8:Math.round(8*r.consumed/r.offered);target.setPointerCapture(e.pointerId);},400);
+  timer=setTimeout(()=>{suppress=true;heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(8*r.consumed/r.offered);target.setPointerCapture(e.pointerId);},400);
  }
  function move(e:PointerEvent){
   if(!held){if(Math.hypot(e.clientX-startX,e.clientY-startY)>12)clearTimeout(timer);return;}
-  if(!dial)return;
+  if(!dial||held.food.category==='chase')return;
   const b=dial.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;
   if(Math.hypot(x,y)<25)return;
   const angle=(Math.atan2(x,-y)+2*Math.PI)%(2*Math.PI);
@@ -96,7 +98,7 @@
  }
  function up(){clearTimeout(timer);if(held){const r=held;held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:r.food.category==='chase'?Math.round(fraction*r.offered/8):fraction*r.offered/8});}}
  function cancel(){clearTimeout(timer);held=null;suppress=true;}
- function keyboardAdjust(r:FoodRecord){held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
+ function keyboardAdjust(r:FoodRecord){heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
 <main>
@@ -111,7 +113,7 @@
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
- <button class:ghost={!r} class="food" disabled={busy||queued>0} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
+ <button class:ghost={!r} class="food" disabled={!ready||busy||queued>0} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite">{glyph[category]}</span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
@@ -132,8 +134,8 @@
 {#if treatMeal!==null}<div class="overlay" role="presentation"><div class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (1–50)<input type="number" min="1" max="50" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||treatCount>50||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
 {#if held}
  <div class="overlay" role="presentation"><div class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
- <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
- <label>Accessible portion adjustment<input type="range" min="0" max="8" step="1" bind:value={fraction} onchange={()=>{selected=true;up();}} /></label><button onclick={cancel}>Close</button>
+ {#if held.food.category==='chase'}<label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
+ <label>Accessible portion adjustment<input type="range" min="0" max="8" step="1" bind:value={fraction} onchange={()=>{selected=true;up();}} /></label>{/if}<button onclick={cancel}>Close</button>
  </div></div>
 {/if}
 <style>
