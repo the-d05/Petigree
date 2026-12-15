@@ -59,7 +59,7 @@
  busy=true;
  try{const requests=await pending();queued=requests.length;blocked=false;
  for(const request of requests){ledger=await deliver(request);queued--;}
- await refresh();
+ await refresh();await loadHistory();
  }catch(e){blocked=e instanceof SyncConflict;error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
  }
@@ -96,7 +96,7 @@
   if(previousAngle===null){ringPosition=angle/(2*Math.PI)*8;if(ringPosition<.5&&fraction>=6)ringPosition=8;}else{ringPosition=adjustRing(ringPosition,previousAngle,angle);}
   previousAngle=angle;fraction=snapRing(ringPosition);selected=true;
  }
- function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase')return;held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:r.food.category==='chase'?Math.round(fraction*r.offered/8):fraction*r.offered/8});}}
+ function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase')return;held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}}
  function cancel(){clearTimeout(timer);held=null;suppress=true;}
  function keyboardAdjust(r:FoodRecord){heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
 </script>
@@ -135,7 +135,7 @@
 {#if held}
  <div class="overlay" role="presentation"><div class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
  {#if held.food.category==='chase'}<label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
- <label>Accessible portion adjustment<input type="range" min="0" max="8" step="1" bind:value={fraction} onchange={()=>{selected=true;up();}} /></label>{/if}<button onclick={cancel}>Close</button>
+ <label>Accessible portion adjustment<input type="range" min="0" max="8" step="1" bind:value={fraction} onchange={()=>{selected=true;up();}} /></label>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
  </div></div>
 {/if}
 <style>
