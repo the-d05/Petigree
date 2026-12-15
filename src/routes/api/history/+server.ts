@@ -5,9 +5,9 @@ import {getProfile} from '$lib/server/profile';
 import {localDay,previousDays} from '$lib/domain/calendar';
 import {z} from 'zod';
 const schema=z.object({day:z.string(),complete:z.boolean()}).strict();
-type Marks=Record<string,string>;
+type Marks=Record<string,string|{zone:string;revision:number}>;
 function marks(){return database().setting<Marks>('complete-days',{});}
-function validMarks(){const zone=getProfile().zone;return Object.entries(marks()).filter(([,z])=>z===zone).map(([day])=>day);}
+function validMarks(){const zone=getProfile().zone,ledger=database().read();return Object.entries(marks()).filter(([day,mark])=>typeof mark!=='string'&&mark.zone===zone&&!ledger.events.some(e=>e.revision>mark.revision&&e.changes.some(c=>[c.before,c.after].some(r=>r&&localDay(r.servedAt,zone)===day)))).map(([day])=>day);}
 export const GET:RequestHandler=()=>json(validMarks());
 export const POST:RequestHandler=async({request})=>{
  try{
@@ -19,7 +19,7 @@ export const POST:RequestHandler=async({request})=>{
  const next=marks();
  if(complete){
  if(!Object.values(database().read().records).some(r=>localDay(r.servedAt,zone)===day))return json({error:'No records on this day'},{status:400});
- next[day]=zone;
+ next[day]={zone,revision:database().read().revision};
  }else delete next[day];
  database().setSetting('complete-days',next);
  return json(validMarks());
