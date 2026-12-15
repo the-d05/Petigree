@@ -74,7 +74,7 @@
  {#if preview?.records}
   <div class="warning" role="group" aria-label="Review care record deletion">
    {#if preview.cutoff}<p>Before {new Date(preview.cutoff).toLocaleString(undefined,{timeZone:zone})} ({zone})</p>{/if}
-   <p role="status">{preview.records} records including correction history. {preview.attachments} linked files.</p>
+   <p role="status">{preview.records} {preview.records===1?'record':'records'} including correction history. {preview.attachments} linked {preview.attachments===1?'file':'files'}.</p>
    <ul>{#each preview.titles as title}<li>{title}</li>{/each}</ul>
    <p>Deletion removes these care records, their reminders and linked files. Feeding history, previous exports and backups stay unchanged. Restoring a backup may restore deleted records.</p>
    <label><input type="checkbox" bind:checked={confirmed}/> I understand this deletion cannot be undone in the app.</label>

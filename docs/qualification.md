@@ -10,13 +10,13 @@ The candidate has 114/117 checks supported by tests or documented inspection, in
 
 ## Reproduce
 
-Use the locked dependencies and the commands in .github/workflows/ci.yml. Local execution used Node 24, Playwright 1.56.1 and Chromium 141 with CHROMIUM_PATH. Hosted Node 22 validation is tracked separately. No live household data was used.
+Use the locked dependencies and the commands in .github/workflows/ci.yml. Local execution used Node 24 for the initial round and Node 22.24.0 for the final round, Playwright 1.56.1 and Chromium 141 with CHROMIUM_PATH. Hosted Node 22 validation is tracked separately. No live household data was used.
 
 * Svelte check clean, 71 Vitest tests in 15 files, production build passed. Production npm audit reported zero findings.
 * smoke.mjs verified authentication, origin checks, ledger validation, profile conflicts, stale versions, CSV and JSON, document protection, reports, migration-related restore behavior, attachment hash, plan identity and session invalidation.
 * browser.mjs verified pointer and keyboard adjustment, repeated offers, treat count corrections, offline restart, synchronization, conflict rejection, retention and reconnect. Tests wait for the persisted server revision before comparing state.
 * household.mjs verified label measurements, product revisions, observation correction, duplicate medication confirmation, review prompts and report output. multiday.test.ts covers delayed records and grazing through the DST transition and restart.
-* visual.mjs checked 30 views at three widths. See visual-review.md. Source inspection of src and static found no required remote endpoints or telemetry. Tracked assets consist of local SVG and Svelte art, a manifest and fallback shell. The repository review found no household databases or uploaded documents. This inspection does not cover third-party supply-chain behavior.
+* visual.mjs checked 42 views at three widths. See visual-review.md. Source inspection of src and static found no required remote endpoints or telemetry. Tracked assets consist of local SVG and Svelte art, a manifest and fallback shell. The repository review found no household databases or uploaded documents. This inspection does not cover third-party supply-chain behavior.
 * Keyboard focus, dismissal and accessible naming tests do not establish spoken output across assistive technologies. Browser viewport simulation cannot establish physical-device acceptance.
 
 ## Decisions

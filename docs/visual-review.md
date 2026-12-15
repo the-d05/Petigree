@@ -15,3 +15,7 @@ The second pass inspected contact sheets for the following layouts, with an addi
 | Printable and emergency reports | Pass | Pass | Pass |
 
 These captures use default empty records and generic repository artwork. The long Settings form requires substantial scrolling. Full-page screenshots place the fixed navigation at its original viewport boundary. Physical tablet gestures, screen-reader review, household artwork approval, offline failure states, populated history and destructive confirmation dialogs require separate evidence. This pass does not establish final visual acceptance.
+
+### Follow-up inspection
+
+The next run covered 42 captures. Additional states at each width included the populated daily diary, consumption adjustment, populated care history and retention confirmation preview. The preview shows the affected records, linked file count, irreversible nature of the action and backup limits. The destructive control is disabled until acknowledged. An active navigation item had insufficient contrast while hovered. It now retains its mint background and exposes aria-current. The visual script checks this on all tabs as well as the reduced-motion animation setting, meal categories, dry serving unit and absence of horizontal overflow. Actual OS installation, assistive speech and physical acceptance are still open.

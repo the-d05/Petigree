@@ -42,6 +42,10 @@ try{
   }
   for(const name of ['Feeding','Journal','Care','Settings']){
    await page.getByRole('button',{name,exact:true}).click();
+   const active=page.locator('nav [aria-current="page"]');
+   assert.equal(await active.innerText(),name);
+   await active.hover();
+   assert.equal(await active.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(165, 217, 197)');
    await capture(name);
    if(name==='Settings'){
     await page.locator('details').evaluateAll(items=>items.forEach(item=>item.open=true));
@@ -56,6 +60,33 @@ try{
     }
    }
   }
+  const fixture={id:randomUUID(),at:new Date().toISOString(),kind:'observation',title:'Morning meal check',notes:'Synthetic record',dueAt:null,observation:{appetite:'usual',foodWaterMl:20}};
+  assert.equal((await page.request.post(origin+'/api/care',{headers:{origin},data:fixture})).status(),200);
+  await page.reload();
+  const serving=page.getByRole('button',{name:'Paté serve',exact:true}).first();
+  await serving.click();
+  const served=page.getByRole('button',{name:'Paté served; hold to adjust'}).first();
+  await served.waitFor();
+  await page.getByRole('button',{name:'Journal',exact:true}).click();
+  const history=page.getByRole('button',{name:/Paté.*unknown/}).first();
+  await history.waitFor();
+  await capture('DiaryPopulated');
+  await history.press('Enter');
+  await page.getByRole('slider').waitFor();
+  await capture('DialogRing');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Feeding',exact:true}).click();
+  await served.click();
+  await serving.waitFor();
+  await page.getByRole('button',{name:'Care',exact:true}).click();
+  await capture('CarePopulated');
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Private care retention'});
+  await panel.getByRole('combobox').selectOption(fixture.id);
+  await panel.getByRole('button',{name:'Preview deletion'}).click();
+  await panel.getByRole('checkbox').waitFor();
+  await capture('RetentionPreview');
+  await panel.getByRole('button',{name:'Cancel deletion'}).click();
   for(const [name,path] of [['Report','/report'],['Emergency','/report/emergency']]){
    assert.equal((await page.goto(origin+path)).status(),200);
    await capture(name);
