@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { emptyLedger, execute, reverseLatest, reverseEvent, foodLabels } from './feeding';
+import { emptyLedger, execute, reverseLatest, reverseEvent, undoTarget, redoTarget, foodLabels } from './feeding';
 import type { FoodVersion } from './nutrition';
 const food:FoodVersion={id:'test-v1',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true};
 const at='2026-01-01T12:00:00Z';
@@ -108,5 +108,26 @@ describe('historical integrity',()=>{
  it('does not erase known discards during removal',()=>{
   const s=execute(execute(emptyLedger(),serve('a'),'e1',at),{type:'discard',id:'a',amount:.5},'e2',at);
   expect(()=>execute(s,{type:'remove',id:'a',consumed:.75},'e3',at)).toThrow('previous discard');
+ });
+});
+
+describe('multi-step reversal',()=>{
+ it('undoes two dependent changes and redoes both in order',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  s=execute(s,{type:'observe',id:'a',consumed:.5},'e2',at);
+  s=reverseEvent(s,undoTarget(s)!,'e3',at);
+  s=reverseEvent(s,undoTarget(s)!,'e4',at);
+  expect(s.records.a).toBeUndefined();
+  s=reverseEvent(s,redoTarget(s)!,'e5',at);
+  expect(s.records.a.consumed).toBeNull();
+  s=reverseEvent(s,redoTarget(s)!,'e6',at);
+  expect(s.records.a.consumed).toBe(.5);
+  expect(redoTarget(s)).toBeUndefined();
+ });
+ it('clears redo after a new action',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  s=reverseEvent(s,undoTarget(s)!,'e2',at);
+  s=execute(s,serve('b'),'e3',at);
+  expect(redoTarget(s)).toBeUndefined();
  });
 });
