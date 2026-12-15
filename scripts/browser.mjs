@@ -14,10 +14,13 @@ try{
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
  browser=await chromium.launch({headless:true});
- const context=await browser.newContext({httpCredentials:{username:'petigree',password},viewport:{width:800,height:1100}});
+ const context=await browser.newContext({viewport:{width:800,height:1100}});
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);
+ await page.getByLabel('Household password').fill(password);
+ await page.getByRole('button',{name:'Sign in'}).click();
+ await page.waitForURL(origin+'/');
  const breakfast=page.locator('section').filter({has:page.getByRole('heading',{name:'Breakfast',exact:true})});
  await breakfast.getByRole('button',{name:'Paté serve',exact:true}).click();
  await breakfast.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
@@ -66,7 +69,7 @@ try{
  await page.getByText('2 pending record(s).',{exact:false}).waitFor({state:'detached'});
  await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached'});
  const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
- const synced=await (await fetch(origin+'/api/ledger',{headers:{authorization}})).json();
+ const synced=await (await context.request.get(origin+'/api/ledger')).json();
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='pate'));
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='lickable'));
  assert.deepEqual(errors,[]);

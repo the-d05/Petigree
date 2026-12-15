@@ -9,14 +9,14 @@ const origin='http://127.0.0.1:31987',password=randomUUID();
 const db=join(dir,'test.sqlite');
 const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:'inherit'});
 const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
-const headers={authorization,origin,'content-type':'application/json'};
+const headers={origin,'content-type':'application/json'};
 async function request(path,options={}){return fetch(origin+path,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(5000)});}
 try{
  let ready=false;
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready,'Service failed to start');
  assert.equal((await fetch(origin+'/api/ledger')).status,401);
- const login=await request('/api/session/login',{method:'POST'});
+ const login=await request('/api/session/login',{method:'POST',headers:{authorization}});
  assert.equal(login.status,204);
  const cookie=login.headers.get('set-cookie');assert(cookie);assert.match(cookie,/HttpOnly/i);assert.match(cookie,/SameSite=Strict/i);
  const session=cookie.split(';')[0];
@@ -24,6 +24,8 @@ try{
  assert.equal((await fetch(origin+'/api/session/logout',{method:'POST',headers:{cookie:session,origin:'https://invalid.example'}})).status,403);
  assert.equal((await fetch(origin+'/api/session/logout',{method:'POST',headers:{cookie:session,origin}})).status,204);
  assert.equal((await fetch(origin+'/api/ledger',{headers:{cookie:session}})).status,401);
+ assert.equal((await fetch(origin+'/api/ledger',{headers:{authorization}})).status,401);
+ const relogin=await request('/api/session/login',{method:'POST',headers:{authorization}});assert.equal(relogin.status,204);const activeCookie=relogin.headers.get('set-cookie').split(';')[0];headers.cookie=activeCookie;
  assert.equal((await request('/')).status,200);
  assert.equal((await request('/manifest.webmanifest')).status,200);
  const ledger=await (await request('/api/ledger')).json();
@@ -47,12 +49,12 @@ try{
  assert.equal((await correct({...correction,id:randomUUID()})).status,400);
  const exported=await (await request('/api/export')).json();assert.equal(exported.care.length,1);assert.equal(exported.careAudit.length,2);assert.equal(exported.careAudit[0].id,original.id);
  const document=new FormData();document.set('careId',correction.id);document.set('file',new Blob(['%PDF-1.4\nSynthetic fixture'],{type:'application/pdf'}),'fixture.pdf');
- const upload=await fetch(origin+'/api/attachments',{method:'POST',headers:{authorization,origin},body:document});
+ const upload=await fetch(origin+'/api/attachments',{method:'POST',headers:{cookie:activeCookie,origin},body:document});
  assert.equal(upload.status,200);const attachment=(await upload.json())[0];assert.equal(attachment.name,'fixture.pdf');
  const download=await request('/api/attachments/'+attachment.id);assert.equal(download.status,200);assert.equal(await download.text(),'%PDF-1.4\nSynthetic fixture');
  assert.equal((await fetch(origin+'/api/attachments/'+attachment.id)).status,401);
  const invalid=new FormData();invalid.set('careId',correction.id);invalid.set('file',new Blob(['<html>bad</html>']),'bad.pdf');
- assert.equal((await fetch(origin+'/api/attachments',{method:'POST',headers:{authorization,origin},body:invalid})).status,400);
+ assert.equal((await fetch(origin+'/api/attachments',{method:'POST',headers:{cookie:activeCookie,origin},body:invalid})).status,400);
  const archive=await (await request('/api/export')).json();assert.equal(archive.attachments[0].sha256,attachment.sha256);
  const undo=await post({eventId:randomUUID(),at:new Date().toISOString(),expected:1,reverse:event.eventId});
  assert.equal(undo.status,200);assert.equal(Object.keys((await undo.json()).records).length,0);
@@ -64,9 +66,9 @@ try{
  const recovery=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31989',ORIGIN:restoreOrigin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'backup.sqlite')},stdio:'inherit'});
  try{
   let recovered=false;
-  for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{authorization},signal:AbortSignal.timeout(1000)});if(response.ok){assert.equal((await response.json()).revision,2);recovered=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+  for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:activeCookie},signal:AbortSignal.timeout(1000)});if(response.ok){assert.equal((await response.json()).revision,2);recovered=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
   assert(recovered,'Restored service failed to start with expected revision');
-  const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{authorization}});assert.equal((await restoredCare.json())[0].id,correction.id);
+  const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{cookie:activeCookie}});assert.equal((await restoredCare.json())[0].id,correction.id);
  }finally{recovery.kill();await new Promise(r=>{if(recovery.exitCode!==null||recovery.signalCode!==null)r();else recovery.once('exit',r);});}
  console.log('Production smoke, private exports and fresh-service restore checks passed');
 }finally{child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});await rm(dir,{recursive:true,force:true});}
