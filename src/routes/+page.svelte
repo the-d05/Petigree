@@ -4,6 +4,7 @@
  import {adjustRing,snapRing} from '$lib/domain/radial';
  import {emptyLedger,foodLabels,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
+ import {dailyHistory,historyTrends} from '$lib/domain/history';
  import {plan} from '$lib/domain/planner';
  import {localDay} from '$lib/domain/calendar';
  let ledger:Ledger=$state(emptyLedger());
@@ -13,6 +14,8 @@
  let queued=$state(0), blocked=$state(false);
  let previousAngle:number|null=null, ringPosition=0;
  let day=$state('');
+ let completeDays=$state<string[]>([]);
+ let historyDay=$state('');
  let zone=$state('America/New_York');
  let petName=$state('My pet');
  let minEnergy=$state<number|undefined>(undefined),maxEnergy=$state<number|undefined>(undefined),treatLimit=$state(30);
@@ -34,7 +37,7 @@
  let records=$derived(Object.values(ledger.records));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
- let recommendation=$derived(day?plan({foods,target:savedTarget,history:[],day,treatLimit:savedLimit}):null);
+ let recommendation=$derived(day?plan({foods,target:savedTarget,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -42,7 +45,10 @@
  let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
  async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=ledger.revision)ledger=next;day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
- async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;care=await c.json();await refresh();}catch(e){error=String(e);}}
+ let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
+ async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
+ async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');completeDays=await res.json();}catch(e){error=String(e);}}
+ async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;care=await c.json();await loadHistory();await refresh();}catch(e){error=String(e);}}
  function openTab(name:string){if(name==='Settings'&&tab!=='Settings'){draftName=petName;draftZone=zone;draftFoods=JSON.parse(JSON.stringify(foods));minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}tab=name;}
  async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:draftName,zone:draftZone,foods:draftFoods,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy}:null,treatLimit})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
  async function addCare(){try{const entry={id:crypto.randomUUID(),kind:careKind,at:new Date().toISOString(),title:careTitle,notes:careNotes,dueAt:careDue?new Date(careDue).toISOString():null,...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};const res=await fetch('/api/care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(entry)});if(!res.ok)throw Error('Invalid care entry');care=await res.json();careTitle='';careNotes='';careValue='';careDue='';}catch(e){error=String(e);}}
@@ -115,7 +121,7 @@
  <section><h2>Outstanding from earlier</h2><button onclick={()=>keyboardAdjust(r)}>{foodLabels[r.food.category]} · {localDay(r.servedAt,zone)}</button></section>
  {/each}
  {:else if tab==='Journal'}
- <section><h2>Feeding history</h2><button disabled={busy||queued>0||ledger.events.length===0} onclick={()=>void mutate(undefined,ledger.events.at(-1)?.id)}>Reverse latest change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onclick={()=>keyboardAdjust(r)}>{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
+ <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{t.days} days: {t.trend?t.trend.averageKcal.toFixed(1)+' kcal/day':'Insufficient reliable records'}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||queued>0||ledger.events.length===0} onclick={()=>void mutate(undefined,ledger.events.at(-1)?.id)}>Reverse latest change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onclick={()=>keyboardAdjust(r)}>{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
  {:else if tab==='Care'}
  <section><h2>Upcoming care</h2>{#each [...care].filter(r=>r.dueAt&& !care.some(n=>n.id!==r.id&&n.kind===r.kind&&n.title===r.title&&Date.parse(n.at)>Date.parse(r.at))).sort((a,b)=>(a.dueAt??'').localeCompare(b.dueAt??'')) as r}<p><strong>{r.title}</strong><small>{r.dueAt&&Date.parse(r.dueAt)<Date.now()?'Overdue':'Due'} · {r.dueAt?new Date(r.dueAt).toLocaleString(undefined,{timeZone:zone}):''}</small></p>{:else}<p>No scheduled care entries.</p>{/each}</section>
  <section><h2>Care history</h2>{#each [...care].sort((a,b)=>b.at.localeCompare(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString()} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
