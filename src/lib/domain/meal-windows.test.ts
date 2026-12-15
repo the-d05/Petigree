@@ -1,0 +1,3 @@
+import {describe,it,expect} from 'vitest';
+import {defaultWindows,elapsedAt,validWindows} from './meal-windows';
+describe('meal windows',()=>{it('uses inclusive end boundaries and never restricts bonus',()=>{expect(elapsedAt(359,defaultWindows)).toEqual([]);expect(elapsedAt(360,defaultWindows)).toEqual(['breakfast']);expect(elapsedAt(1439,defaultWindows)).toEqual(['breakfast','lunch','dinner','fourth']);});it('rejects overlapping and reversed windows',()=>{expect(validWindows(defaultWindows)).toBe(true);expect(validWindows({...defaultWindows,breakfast:{start:'07:00',end:'06:00'}})).toBe(false);expect(validWindows({...defaultWindows,lunch:{start:'05:00',end:'13:00'}})).toBe(false);});});

@@ -60,9 +60,10 @@ try{
  const originalProfile=await (await request('/api/profile')).json();
  const updateProfile=body=>request('/api/profile',{method:'PUT',body:JSON.stringify(body)});
  assert.equal((await updateProfile({...originalProfile,target:{min:180,max:210}})).status,400);
- const configured={...originalProfile,target:{min:180,max:210,source:'Synthetic owner reference'},foods:{...originalProfile.foods,pate:{...originalProfile.foods.pate,name:'Synthetic product version'}}};
+ assert.equal((await updateProfile({...originalProfile,mealWindows:{...originalProfile.mealWindows,breakfast:{start:'08:00',end:'07:00'}}})).status,400);
+ const configured={...originalProfile,mealWindows:{...originalProfile.mealWindows,breakfast:{start:'04:00',end:'07:00'}},target:{min:180,max:210,source:'Synthetic owner reference'},foods:{...originalProfile.foods,pate:{...originalProfile.foods.pate,name:'Synthetic product version'}}};
  const configuredResponse=await updateProfile(configured);assert.equal(configuredResponse.status,200);
- const revised=await configuredResponse.json();assert.notEqual(revised.foods.pate.id,originalProfile.foods.pate.id);
+ const revised=await configuredResponse.json();assert.equal(revised.mealWindows.breakfast.end,'07:00');assert.notEqual(revised.foods.pate.id,originalProfile.foods.pate.id);
  const profileArchive=await (await request('/api/export')).json();assert(profileArchive.productHistory.some(v=>v.product.id===originalProfile.foods.pate.id));assert(profileArchive.productHistory.some(v=>v.product.id===revised.foods.pate.id));
  const deletion=await request('/api/attachments/'+attachment.id,{method:'DELETE',body:JSON.stringify({reason:'Synthetic retention test'})});assert.equal(deletion.status,204);
  assert.equal((await request('/api/attachments/'+attachment.id)).status,404);
