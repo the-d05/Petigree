@@ -9,6 +9,8 @@ function throttled(){const cutoff=Date.now()-interval;while(failures.length&&fai
 // Single household access gate. HTTPS is required outside loopback testing.
 export const handle:Handle=async({event,resolve})=>{
  if(event.url.pathname==='/api/health')return resolve(event);
+ // Public empty application shell contains no server-side household data.
+ if(event.url.pathname==='/offline-shell'&&event.request.method==='GET')return resolve(event);
  const secret=env.PETIGREE_PASSWORD;
  if(!secret)return new Response('PETIGREE_PASSWORD must be configured',{status:503});
  const supplied=event.request.headers.get('authorization')||'';

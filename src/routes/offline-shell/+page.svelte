@@ -1,0 +1,1 @@
+<script lang="ts">import Feeding from '../+page.svelte';</script><Feeding/>
