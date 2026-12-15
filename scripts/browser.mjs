@@ -76,10 +76,32 @@ try{
  await context.setOffline(false);
  await page.getByText('2 pending record(s).',{exact:false}).waitFor({state:'detached'});
  await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached'});
- const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
  const synced=await (await context.request.get(origin+'/api/ledger')).json();
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='pate'));
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='lickable'));
+ // Independent authenticated tablet and stale revision rejection.
+ const other=await browser.newContext({viewport:{width:800,height:1100},hasTouch:true,isMobile:true});
+ try{
+  const tablet=await other.newPage();await tablet.goto(origin);
+  await tablet.getByLabel('Household password').fill(password);
+  await tablet.getByRole('button',{name:'Sign in'}).tap();await tablet.waitForURL(origin+'/');
+  const fourth=tablet.locator('section').filter({has:tablet.getByRole('heading',{name:'Fourth Meal',exact:true})});
+  await fourth.getByRole('button',{name:'Paté serve',exact:true}).tap();
+  await fourth.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
+  const mirrored=page.locator('section').filter({has:page.getByRole('heading',{name:'Fourth Meal',exact:true})});
+  await mirrored.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
+  const stale=await context.request.post(origin+'/api/ledger',{headers:{origin},data:{eventId:randomUUID(),expected:synced.revision,at:new Date().toISOString(),action:{type:'serve',id:randomUUID(),petId:'default',meal:'bonus',food:{id:'synthetic',category:'lickable',kcalPerServing:null,adequacy:'unknown',verified:false},offered:1}}});
+  assert.equal(stale.status(),409);
+  const button=fourth.getByRole('button',{name:'Paté served; hold to adjust',exact:true});
+  await button.scrollIntoViewIfNeeded();const box=await button.boundingBox();assert(box);
+  const cdp=await other.newCDPSession(tablet);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+  await tablet.getByRole('group',{name:'Consumption adjustment'}).waitFor();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+  await tablet.getByRole('group',{name:'Consumption adjustment'}).waitFor({state:'detached'});
+  const after=await (await other.request.get(origin+'/api/ledger')).json();
+  assert.equal(after.revision,synced.revision+1);
+ }finally{await other.close();}
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{

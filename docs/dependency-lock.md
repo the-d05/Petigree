@@ -1,0 +1,2 @@
+# Dependency lock review
+Generate the lockfile with the configured Node 22 environment using npm install --package-lock-only --ignore-scripts. Review resolved versions and integrity, then commit the actual generated file. Until a lockfile is committed, builds are not reproducible. Never reconstruct integrity values or hand-author a lockfile. CI exposes the generated lockfile as an artifact for review; once committed, CI uses npm ci.
