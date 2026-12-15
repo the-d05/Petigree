@@ -95,6 +95,8 @@
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
+ let armedPointer:number|undefined;
+ function clearHold(){clearTimeout(timer);armedPointer=undefined;}
  let startX=0,startY=0,suppress=false;
  let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
@@ -128,7 +130,7 @@
   careDue=nextReminder(r.dueAt,r.repeatDays,zone);
  }
  async function flush(){
- if(busy||held)return;
+ if(busy||held||armedPointer!==undefined)return;
  busy=true;
  try{if(!navigator.onLine)return;if(!ready||offline){await loadSettings();if(!ready||offline)return;}const requests=await pending();queued=requests.length;blocked=false;
  for(const request of requests){confirmed=await deliver(request);await cacheFeeding();project(await pending());}
@@ -171,8 +173,8 @@
   finally{busy=false;}
   await flush();
  }
- async function refreshBlocked(){if(busy||held||!navigator.onLine)return;busy=true;try{await refresh();}finally{busy=false;}}
- onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(trustedDevice&&snapshotExpiry<=Date.now()){trustedDevice=false;snapshotExpiry=0;void readSnapshot();if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}}if(!busy&&!held){if(blocked)void refreshBlocked();else void flush();}},5000);const reconnect=()=>{offline=true;void flush();};window.addEventListener('online',reconnect);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>confirmed.revision&&!busy&&!held){if(blocked)void refreshBlocked();else void flush();}}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',reconnect);};});
+ async function refreshBlocked(){if(busy||held||armedPointer!==undefined||!navigator.onLine)return;busy=true;try{await refresh();}finally{busy=false;}}
+ onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(trustedDevice&&snapshotExpiry<=Date.now()){trustedDevice=false;snapshotExpiry=0;void readSnapshot();if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}}if(!busy&&!held){if(blocked)void refreshBlocked();else void flush();}},5000);const reconnect=()=>{offline=true;void flush();};window.addEventListener('online',reconnect);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>confirmed.revision&&!busy&&!held){if(blocked)void refreshBlocked();else void flush();}}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearHold();window.removeEventListener('online',reconnect);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
@@ -197,13 +199,15 @@
   return {destroy:()=>node.removeEventListener('touchmove',preventScroll)};
  }
  function down(e:PointerEvent,r:FoodRecord|undefined){
-  suppress=false;if(!r||busy||e.button!==0)return;
+  suppress=false;if(!r||busy||blocked||!ready||e.button!==0||!e.isPrimary)return;
+  clearHold();armedPointer=e.pointerId;
   startX=e.clientX;startY=e.clientY;selected=false;previousAngle=null;
   const target=e.currentTarget as HTMLElement;
-  timer=setTimeout(()=>{suppress=true;heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);target.setPointerCapture(e.pointerId);},400);
+  timer=setTimeout(()=>{if(armedPointer!==e.pointerId||busy||blocked||!target.isConnected){clearHold();return;}try{target.setPointerCapture(e.pointerId);}catch{clearHold();return;}suppress=true;heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);},400);
  }
  function move(e:PointerEvent){
-  if(!held){if(Math.hypot(e.clientX-startX,e.clientY-startY)>12)clearTimeout(timer);return;}
+  if(e.pointerId!==armedPointer)return;
+  if(!held){if(Math.hypot(e.clientX-startX,e.clientY-startY)>12)clearHold();return;}
   if(held.food.category==='chase'){
    const delta=Math.trunc((startY-e.clientY)/12);
    heldCount=Math.max(0,Math.min(held.offered-held.discarded,(held.consumed??held.offered)+delta));
@@ -218,16 +222,17 @@
   if(previousAngle===null){ringPosition=angle/(2*Math.PI)*8;if(ringPosition<.5&&fraction>=6)ringPosition=8;}else{ringPosition=adjustRing(ringPosition,previousAngle,angle);}
   previousAngle=angle;fraction=Math.min(maxEighths(held),snapRing(ringPosition));selected=true;
  }
- function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase'){
+ function up(e:PointerEvent){if(e.pointerId!==armedPointer)return;clearHold();if(held){const r=held;if(r.food.category==='chase'){
    if(selected){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}
    return;
   }if(selected)commitPortion();else held=null;}}
- function cancel(){clearTimeout(timer);held=null;suppress=true;}
+ function cancel(){clearHold();held=null;suppress=true;}
+ function leave(e:PointerEvent){if(!held&&armedPointer===e.pointerId)clearHold();}
  function focusPanel(node:HTMLElement){
   const opener=document.activeElement;
   const controls=()=>Array.from(node.querySelectorAll<HTMLElement>('input:enabled,button:enabled'));
   const onKey=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'){e.preventDefault();dryMeal=null;treatMeal=null;held=null;suppress=false;return;}
+   if(e.key==='Escape'){e.preventDefault();clearHold();dryMeal=null;treatMeal=null;held=null;suppress=false;return;}
    if(e.key!=='Tab')return;
    const list=controls(),index=list.indexOf(document.activeElement as HTMLElement);
    if(index<0||index===(e.shiftKey?0:list.length-1)){
@@ -242,7 +247,8 @@
   }};
  }
  function keyboardAdjust(r:FoodRecord){
-  suppress=false;
+  if(busy||blocked||!ready)return;
+  clearHold();suppress=false;
   if(r.finalizedAt&&!window.confirm('Correct finalized '+foodLabels[r.food.category]+' from '+new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})+'? The original record stays in history.'))return;
   heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);selected=false;}
 </script>
@@ -261,7 +267,7 @@
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
- <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} onkeydown={e=>{if(r&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();keyboardAdjust(r);}}} aria-keyshortcuts={r?'Shift+F10':undefined} aria-describedby={r?'adjustment-keyboard-help':undefined} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
+ <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} onkeydown={e=>{if(r&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();keyboardAdjust(r);}}} aria-keyshortcuts={r?'Shift+F10':undefined} aria-describedby={r?'adjustment-keyboard-help':undefined} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span>{#if category==='dry'}<small>{foods.dry.servingUnit}</small>{/if}<small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
@@ -284,7 +290,7 @@
  {:else}<p>No entries recorded for this date.</p>{/each}
  </section>
  {#each reviewPrompts(care) as prompt}<p>{prompt}</p>{/each}
- <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel}
+ <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button disabled={!ready||busy||blocked} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave}
  oncontextmenu={e=>e.preventDefault()} onclick={e=>{if(e.detail&&suppress){suppress=false;return;}keyboardAdjust(r);}}>
  {r.finalizedAt?'Finalized · Hold to correct or activate for options · ':''}{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
  {:else if tab==='Care'}

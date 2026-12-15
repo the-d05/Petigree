@@ -11,7 +11,7 @@ F02.04,F02,Additional primary Paté can be entered without erasing first serving
 F02.05,F02,Reused serving identifiers rejected,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
 F03.01,F03,Snap to eighths,radial.ts,tested,radial.test.ts,tested,radial.test.ts
 F03.02,F03,Neither endpoint wraps,radial.ts,tested,radial.test.ts,tested,radial.test.ts
-F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browser.mjs,tested,Run 105 passed ring-centered touch release and revision assertions.
+F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browser.mjs,unverified,Run 108 sequential hold timeout; pointer arming and busy-state fix committed; rerun required.
 F03.04,F03,Scrolling before hold leaves revision unchanged,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.05,F03,Pointer cancel writes nothing,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.06,F03,Keyboard opens accessible non-drag slider,+page.svelte,tested,browser.mjs,tested,browser.mjs

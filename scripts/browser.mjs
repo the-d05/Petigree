@@ -169,7 +169,9 @@ try{
   await page.getByRole('button',{name:'Record observed portion',exact:true}).press('Enter');
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first().waitFor();
   const corrected=page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first();
-  await corrected.hover();
+  // Wait for durable acknowledgment rather than the preceding optimistic label.
+  await page.waitForFunction(async expected=>{const r=await fetch('/api/ledger');return r.ok&&(await r.json()).revision===expected;},dragged.revision+1);
+  await corrected.and(page.locator('button:enabled')).hover();
   await page.mouse.down();
   const dial=page.getByRole('group',{name:'Consumption adjustment'});
   await dial.waitFor({timeout:3000});
@@ -177,7 +179,7 @@ try{
   await page.mouse.move(bounds.x+bounds.width/2+70,bounds.y+bounds.height/2);
   await page.mouse.up();
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]25/}).first().waitFor({timeout:3000});
-  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,dragged.revision+2);
+  await page.waitForFunction(async expected=>{const r=await fetch('/api/ledger');return r.ok&&(await r.json()).revision===expected;},dragged.revision+2);
  }finally{await other.close();}
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  await lunch.getByRole('button',{name:'Treats serve',exact:true}).click();
@@ -185,7 +187,7 @@ try{
  await page.getByRole('button',{name:'Record',exact:true}).click();
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  const treats=page.getByRole('button',{name:/Treats.*57 \/ 57/}).first();
- await treats.hover();
+ await treats.and(page.locator('button:enabled')).hover();
  const pos=await treats.boundingBox();
  await page.mouse.down();
  await page.getByRole('spinbutton',{name:'Observed pieces'}).waitFor({timeout:3000});
