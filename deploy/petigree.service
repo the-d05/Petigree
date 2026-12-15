@@ -1,0 +1,22 @@
+[Unit]
+Description=Petigree household pet care
+After=network.target
+[Service]
+Type=simple
+User=petigree
+Group=petigree
+WorkingDirectory=/opt/petigree
+EnvironmentFile=/etc/petigree/environment
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=PETIGREE_DB=/var/lib/petigree/petigree.sqlite
+StateDirectory=petigree
+UMask=0077
+ExecStart=/usr/bin/node /opt/petigree/build/index.js
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target
