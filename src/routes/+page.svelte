@@ -25,6 +25,9 @@
  let draftFoods=$state<Record<Category,Product>|null>(null);
  let treatCount=$state(1);
  let treatMeal=$state<Meal|null>(null);
+ let dryMeal=$state<Meal|null>(null);
+ let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
+ function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
  type Product=FoodVersion & {name:string;source:string;servingUnit:string};
  type Care={id:string;kind:string;at:string;title:string;notes:string;weightKg?:number;bcs?:number;dueAt:string|null;supersedes?:string;correctionReason?:string};
  let care=$state<Care[]>([]);
@@ -79,6 +82,7 @@
  function tap(meal:Meal,category:Category){
   if(suppress){suppress=false;return;}
   if(category==='chase'){treatMeal=meal;treatCount=1;return;}
+  if(category==='dry'){dryMeal=meal;return;}
   const r=existing(meal,category);
   if(r&&meal!=='bonus'){const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
   void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1,...(category==='dry'?{dryMode:'top-up' as const}:{})});
@@ -134,6 +138,7 @@
  {:else if draftFoods}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Energy per unit (kcal)<input type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a></p></section>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
 </main>
+{#if dryMeal!==null}<div class="overlay" role="presentation"><div class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
 {#if treatMeal!==null}<div class="overlay" role="presentation"><div class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
 {#if held}
  <div class="overlay" role="presentation"><div class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
