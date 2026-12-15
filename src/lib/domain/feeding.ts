@@ -86,9 +86,11 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
     changes.push({id:(after??before)!.id,before,after});
   };
   if(action.type==='serve'){
-    requireCondition(!state.records[action.id],'Serving already exists');
+    requireCondition(!state.records[action.id]&&!state.events.some(e=>e.changes.some(c=>c.id===action.id)),'Serving already exists or ID was previously used');
     requireCondition(Object.hasOwn(allowedCategories,action.meal) && allowedCategories[action.meal].includes(action.food.category),'Category not permitted in meal');
     requireCondition(action.food.category!=='dry'||action.dryMode==='top-up'||action.dryMode==='replace','Dry serving needs top-up or replacement semantics');
+    requireCondition(action.food.category==='dry'||action.dryMode===undefined,'Dry mode only applies to dry food');
+    requireCondition(!Object.values(state.records).some(prior=>prior.petId===action.petId&&prior.food.category===action.food.category&&Date.parse(prior.servedAt)>Date.parse(at)),'Serving predates a later serving; reconcile chronology');
     if(action.food.category!=='chase'&&action.dryMode!=='top-up'){
       for(const prior of Object.values(state.records)){
         if(prior.petId===action.petId&&prior.food.category===action.food.category&&!prior.finalizedAt){
@@ -110,10 +112,12 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
   } else {
     const prior=state.records[action.id];
     requireCondition(prior,'Unknown serving');
+    requireCondition(Date.parse(at)>=Date.parse(prior.servedAt),'Observation predates serving');
     if(action.type==='observe') update(prior,{...prior,consumed:action.consumed,confidence:'observed',observedAt:at,
       unresolved:prior.finalizedAt?prior.offered-prior.discarded-action.consumed:0});
     if(action.type==='remove') {
       const consumed=action.consumed;
+      requireCondition(consumed===null||consumed+prior.discarded<=prior.offered,'Consumption conflicts with previous discard');
       update(prior,{...prior,consumed,confidence:consumed===null?'unknown':'observed',
         discarded:consumed===null?prior.discarded:prior.offered-consumed,
         unresolved:consumed===null?prior.offered-prior.discarded:0,
