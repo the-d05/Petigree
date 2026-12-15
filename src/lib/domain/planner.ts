@@ -51,7 +51,7 @@ export function plan(input:PlanInput):PlanResult {
       }
     }
   }
-  if(!best)return {items:core,kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
+  if(!best)return {items:remaining(core),kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
   if(served.length)best.reasons.push('Previously offered food less documented discards is reserved conservatively; suggestions omit already served meal/category pairs.');
   best.reasons.push('Preserves remaining primary meals and enrichment opportunities; elapsed meals are not reassigned.');
   if(historyRatio!==null&&historyRatio>.1)best.reasons.push('Reliable recent supplemental intake exceeds the configured 10% guideline; prioritizes composition without increasing energy to dilute supplemental intake.');

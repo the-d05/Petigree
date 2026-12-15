@@ -5,9 +5,7 @@ import {getProfile} from '$lib/server/profile';
 import {localDay,previousDays} from '$lib/domain/calendar';
 import {z} from 'zod';
 const schema=z.object({day:z.string(),complete:z.boolean()}).strict();
-type Marks=Record<string,string|{zone:string;revision:number}>;
-function marks(){return database().setting<Marks>('complete-days',{});}
-function validMarks(){const zone=getProfile().zone,ledger=database().read();return Object.entries(marks()).filter(([day,mark])=>typeof mark!=='string'&&mark.zone===zone&&!ledger.events.some(e=>e.revision>mark.revision&&e.changes.some(c=>[c.before,c.after].some(r=>r&&localDay(r.servedAt,zone)===day)))).map(([day])=>day);}
+import {marks,validMarks} from '$lib/server/completeness';
 export const GET:RequestHandler=()=>json(validMarks());
 export const POST:RequestHandler=async({request})=>{
  try{

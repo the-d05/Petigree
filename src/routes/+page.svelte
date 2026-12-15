@@ -66,6 +66,8 @@
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
+ let savedPlan=$state<{id:string;revision:number;createdAt:string}|null>(null);
+ async function recordPlan(){if(offline||queued||!ready)return;try{const res=await fetch('/api/plan',{method:'POST'});if(res.ok)savedPlan=await res.json();}catch{/* local preview remains available */}}
  let recommendation=$derived(day?plan({foods,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,elapsedMeals}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
@@ -95,7 +97,7 @@
  busy=true;
  try{if(offline&&!navigator.onLine)return;const requests=await pending();queued=requests.length;blocked=false;
  for(const request of requests){confirmed=await deliver(request);queued--;project(await pending());await cacheFeeding();}
- await refresh();await loadHistory();
+ await refresh();await loadHistory();await recordPlan();
  }catch(e){blocked=e instanceof SyncConflict;error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
  }
@@ -145,7 +147,7 @@
  {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
- {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
+ {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if savedPlan&&savedPlan.revision===ledger.revision}<small>Recorded plan: {new Date(savedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
  {#each meals as meal}
  <section><h2>{names[meal]}</h2><div class="foods">
  {#each allowedCategories[meal] as category}

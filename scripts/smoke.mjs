@@ -66,6 +66,9 @@ try{
  const deletion=await request('/api/attachments/'+attachment.id,{method:'DELETE',body:JSON.stringify({reason:'Synthetic retention test'})});assert.equal(deletion.status,204);
  assert.equal((await request('/api/attachments/'+attachment.id)).status,404);
  const deletionExport=await (await request('/api/export')).json();assert.equal(deletionExport.attachments.length,0);assert.equal(deletionExport.attachmentDeletionAudit[0].id,attachment.id);
+ const snapshotRequest=()=>request('/api/plan',{method:'POST'});
+ const snapshot=await (await snapshotRequest()).json();const samePlan=await (await snapshotRequest()).json();assert.equal(snapshot.id,samePlan.id);assert.equal(snapshot.createdAt,samePlan.createdAt);
+ const planExport=await (await request('/api/export')).json();assert.equal(planExport.planSnapshots.length,1);assert.equal(planExport.planSnapshots[0].id,snapshot.id);
  const undo=await post({eventId:randomUUID(),at:new Date().toISOString(),expected:1,reverse:event.eventId});
  assert.equal(undo.status,200);assert.equal(Object.keys((await undo.json()).records).length,0);
  const stream=await request('/api/ledger/stream');assert.equal(stream.status,200);const reader=stream.body.getReader();const chunk=await reader.read();assert.match(new TextDecoder().decode(chunk.value),/"revision":2/);await reader.cancel();

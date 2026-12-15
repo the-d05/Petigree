@@ -2,13 +2,14 @@
 Development branch, not approved for real household data.
 
 ## Verified
+Reference provenance, product history and audited attachment deletion passed run 49617797257.
 Session-only browser authentication passed run 49617087027.
 GitHub Actions run 49609976779 at ec3d097dea45783e464095d6eb78624f58f979fb passed type checking, unit tests, build, browser regression, session issuance/revocation, private exports, report escaping, and fresh-service backup recovery.
 Evidence: https://github.com/the-d05/Petigree/actions/runs/49609976779
 
 ## Outstanding
 - Browser acceptance: touch gestures, multi-device concurrency and offline restart validation. Trusted-device opt-in snapshot, expiration, public empty shell and restart replay implemented. Multi-entry outbox, dry replacement and undo/redo regression passed run 49615463067.
-- Nutrition: remaining-day recommendations now omit elapsed meals and served pairs; reference provenance and product version catalog implemented; stable plan snapshots remain. Validate elapsed-window behavior.
+- Nutrition: remaining-day recommendations now omit elapsed meals and served pairs; reference provenance and product version catalog implemented; server-side deterministic, input-keyed plan snapshots implemented with export and regression tests; validation pending. Validate elapsed-window behavior.
 - Care: recurring schedules and attachments implemented; attachment security regression passed run 49614322760. Explicit document deletion with reason and metadata-only audit implemented; backups retain historical data until rotated. Broader retention policy remains.
 - Security: Session-only private routes, login screen and logout implemented; browser flow verified; bounded login throttling implemented, validation and HTTPS acceptance outstanding.
 - Packaging: dependency lock, comprehensive vulnerability review, installation and upgrade acceptance. Initial SQLite schema migration and backup restoration are implemented and tested.
