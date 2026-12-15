@@ -36,3 +36,29 @@ describe('feeding ledger',()=>{
  });
  it('rejects pate in Bonus',()=>{expect(()=>execute(emptyLedger(),{...serve('a'),meal:'bonus'},'e1',at)).toThrow('Category not permitted');});
 });
+
+describe('leftover reconciliation',()=>{
+ it('retains unresolved remainder when a partial wet serving closes',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  s=execute(s,{type:'observe',id:'a',consumed:.75},'e2',at);
+  s=execute(s,serve('b'),'e3',at);
+  expect(s.records.a.unresolved).toBe(.25);
+  expect(s.records.a.discarded).toBe(0);
+ });
+ it('records removal without inventing consumption',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  s=execute(s,{type:'remove',id:'a',consumed:null},'e2',at);
+  expect(s.records.a.consumed).toBeNull();
+  expect(s.records.a.unresolved).toBe(1);
+  expect(s.records.a.finalizedAt).toBe(at);
+ });
+ it('requires reconciliation for dry replacement but allows top-up',()=>{
+  const dry:FoodVersion={...food,id:'dry-v1',category:'dry'};
+  let s=execute(emptyLedger(),{...serve('a',dry),dryMode:'top-up'},'e1',at);
+  expect(()=>execute(s,{...serve('b',dry),dryMode:'replace'},'e2',at)).toThrow('Reconcile');
+  s=execute(s,{...serve('b',dry),dryMode:'top-up'},'e2',at);
+  expect(s.records.a.finalizedAt).toBeNull();
+  s=execute(s,{type:'remove',id:'a',consumed:.5},'e3',at);
+  expect(s.records.a.discarded).toBe(.5);
+ });
+});
