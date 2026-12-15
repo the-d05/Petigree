@@ -13,3 +13,10 @@ it('does not inflate the supplemental budget by adding energy above the minimum 
  const count=p.items.filter(x=>x.category==='chase').reduce((s,x)=>s+x.quantity,0);
  expect(p.feasible).toBe(true);expect(count).toBeLessThanOrEqual(15);
 });
+
+it('excludes already served meal categories and reserves offered energy',()=>{
+ const served=[{id:'breakfast',food:foods.pate,meal:'breakfast' as const,servedAt:'2026-01-08T09:00:00Z',offered:1,consumed:null,discarded:0}];
+ const p=plan({foods,target:{min:180,max:200},history:[],day:'2026-01-08',treatLimit:20,served});
+ expect(p.items.some(i=>i.meal==='breakfast'&&i.category==='pate')).toBe(false);
+ expect(p.kcal).toBe(32+p.items.reduce((sum,i)=>sum+foods[i.category].kcalPerServing!*i.quantity,0));
+});
