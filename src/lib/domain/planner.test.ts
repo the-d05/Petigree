@@ -7,3 +7,9 @@ describe('planner',()=>{
  it('preserves primary meals and both chase sessions',()=>{const p=plan({foods,target:{min:180,max:200},history:[],day:'2026-01-08',treatLimit:20});expect(p.items.filter(x=>x.category==='pate').length).toBeGreaterThanOrEqual(3);expect(p.items.filter(x=>x.category==='chase')).toHaveLength(2);expect(p.kcal).toBeGreaterThanOrEqual(180);expect(p.kcal).toBeLessThanOrEqual(200);});
  it('reports infeasible energy range rather than dropping meals',()=>expect(plan({foods,target:{min:20,max:40},history:[],day:'2026-01-08',treatLimit:20}).feasible).toBe(false));
 });
+
+it('does not inflate the supplemental budget by adding energy above the minimum reference',()=>{
+ const p=plan({foods,target:{min:150,max:300},history:[],day:'2026-01-08',treatLimit:50});
+ const count=p.items.filter(x=>x.category==='chase').reduce((s,x)=>s+x.quantity,0);
+ expect(p.feasible).toBe(true);expect(count).toBeLessThanOrEqual(15);
+});
