@@ -26,9 +26,9 @@ export type Action =
   | { type: 'finalize'; id: string }
   | { type: 'remove'; id: string; consumed: number | null };
 export interface Change { id: string; before: FoodRecord | null; after: FoodRecord | null }
-export interface Event { id: string; at: string; revision: number; changes: readonly Change[]; reverses?: string }
+export interface Event { id: string; at: string; revision: number; changes: readonly Change[]; fingerprint: string; reverses?: string }
 export interface Ledger { revision: number; records: Readonly<Record<string,FoodRecord>>; events: readonly Event[] }
-export const emptyLedger = (): Ledger => ({revision:0,records:{},events:[]});
+export const emptyLedger = (): Ledger => ({revision:0,records:Object.create(null),events:[]});
 function requireCondition(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
@@ -47,21 +47,39 @@ function close(record: FoodRecord, at: string): FoodRecord {
     confidence:record.consumed===null?'assumed':record.confidence};
 }
 function apply(state:Ledger,event:Event):Ledger {
-  const records={...state.records};
+  const records: Record<string,FoodRecord> = Object.assign(Object.create(null),state.records);
   for(const change of event.changes) {
     if(change.after) {validate(change.after);records[change.id]=change.after;}
     else delete records[change.id];
   }
   return {revision:event.revision,records,events:[...state.events,event]};
 }
-function prepare(state:Ledger,id:string,at:string,expected:number) {
-  requireCondition(id.length>0 && Number.isFinite(Date.parse(at)),'Invalid event metadata');
+// Canonical JSON for retry identity. Transport validation must reject non-JSON inputs.
+function canonical(value: unknown): string {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return JSON.stringify(value);
+  if (Array.isArray(value)) return '['+value.map(canonical).join(',')+']';
+  if (value && typeof value === 'object') {
+    const entries=Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0);
+    return '{'+entries.map(([k,v])=>JSON.stringify(k)+':'+canonical(v)).join(',')+'}';
+  }
+  throw new Error('Invalid request payload');
+}
+function prepare(state:Ledger,id:string,at:string,expected:number,fingerprint:string):boolean {
+  requireCondition(typeof id==='string' && id.length>0 && Number.isFinite(Date.parse(at)),'Invalid event metadata');
   const existing=state.events.find(e=>e.id===id);
-  requireCondition(!existing,'Duplicate event ID; API must verify matching payload before returning prior result');
+  if(existing) {
+    requireCondition(existing.fingerprint===fingerprint,'Duplicate event ID with different payload');
+    return false;
+  }
   requireCondition(state.revision===expected,'Revision conflict');
+  return true;
 }
 export function execute(state:Ledger,action:Action,eventId:string,at:string,expected=state.revision):Ledger {
-  prepare(state,eventId,at,expected);
+  const fingerprint=canonical({action,at});
+  if(!prepare(state,eventId,at,expected,fingerprint)) return state;
+  requireCondition(typeof action.id==='string' && action.id.length>0,'Invalid serving ID');
+  requireCondition(['serve','observe','discard','finalize','remove'].includes(action.type),'Unknown action');
   const changes:Change[]=[];
   const update=(before:FoodRecord|null,after:FoodRecord|null)=>{
     requireCondition(before||after,'Empty change');
@@ -69,7 +87,7 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
   };
   if(action.type==='serve'){
     requireCondition(!state.records[action.id],'Serving already exists');
-    requireCondition(allowedCategories[action.meal].includes(action.food.category),'Category not permitted in meal');
+    requireCondition(Object.hasOwn(allowedCategories,action.meal) && allowedCategories[action.meal].includes(action.food.category),'Category not permitted in meal');
     requireCondition(action.food.category!=='dry'||action.dryMode==='top-up'||action.dryMode==='replace','Dry serving needs top-up or replacement semantics');
     if(action.food.category!=='chase'&&action.dryMode!=='top-up'){
       for(const prior of Object.values(state.records)){
@@ -82,6 +100,9 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
         }
       }
     }
+    requireCondition(typeof action.petId==='string' && action.petId.length>0 && typeof action.food.id==='string' && action.food.id.length>0,'Invalid pet or product ID');
+    requireCondition(action.food.kcalPerServing===null || (Number.isFinite(action.food.kcalPerServing) && action.food.kcalPerServing>=0),'Invalid energy value');
+    requireCondition(['complete','supplemental','unknown'].includes(action.food.adequacy) && typeof action.food.verified==='boolean','Invalid nutrition metadata');
     const chase=action.food.category==='chase';
     update(null,{id:action.id,petId:action.petId,food:{...action.food},meal:action.meal,servedAt:at,
       offered:action.offered,consumed:chase?action.offered:null,confidence:chase?'observed':'unknown',
@@ -102,16 +123,31 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
       requireCondition(Number.isFinite(action.amount)&&action.amount>0,'Invalid discard amount');
       update(prior,{...prior,discarded:prior.discarded+action.amount,unresolved:Math.max(0,prior.unresolved-action.amount)});
     }
-    if(action.type==='finalize') update(prior,close(prior,at));
+    if(action.type==='finalize') {
+      requireCondition(prior.food.category!=='dry' || prior.finalizedAt || (prior.consumed!==null && prior.consumed+prior.discarded===prior.offered),'Reconcile previous dry food before finalization');
+      update(prior,close(prior,at));
+    }
   }
-  return apply(state,{id:eventId,at,revision:state.revision+1,changes});
+  return apply(state,{id:eventId,at,revision:state.revision+1,changes,fingerprint});
 }
-// Undo/redo is a compensating event. Only the current ledger tip may be reversed
-// in this initial reducer, avoiding silent overwrites of intervening changes.
+// Reverse a specific event only when no later effective event has touched
+// its affected records. Reversals are themselves reversible audit events.
+export function reverseEvent(state:Ledger,targetId:string,eventId:string,at:string,expected=state.revision):Ledger {
+  const fingerprint=canonical({reverse:targetId,at});
+  if(!prepare(state,eventId,at,expected,fingerprint)) return state;
+  const target=state.events.find(e=>e.id===targetId);
+  requireCondition(target,'Unknown event to reverse');
+  for(const change of target.changes) {
+    const latest=[...state.events].reverse().find(e=>e.changes.some(c=>c.id===change.id));
+    requireCondition(latest?.id===target.id,'Undo conflict: serving changed after target event');
+    requireCondition(canonical(state.records[change.id]??null)===canonical(change.after),'Undo conflict: state mismatch');
+  }
+  return apply(state,{id:eventId,at,revision:state.revision+1,reverses:target.id,fingerprint,
+    changes:[...target.changes].reverse().map(c=>({id:c.id,before:c.after,after:c.before}))});
+}
 export function reverseLatest(state:Ledger,eventId:string,at:string,expected=state.revision):Ledger {
-  prepare(state,eventId,at,expected);
-  const last=state.events.at(-1);
-  requireCondition(last,'No event to reverse');
-  return apply(state,{id:eventId,at,revision:state.revision+1,reverses:last.id,
-    changes:[...last.changes].reverse().map(c=>({id:c.id,before:c.after,after:c.before}))});
+  const existing=state.events.find(e=>e.id===eventId);
+  const target=existing?.reverses??state.events.at(-1)?.id;
+  requireCondition(target,'No event to reverse');
+  return reverseEvent(state,target,eventId,at,expected);
 }
