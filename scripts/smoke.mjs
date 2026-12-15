@@ -16,6 +16,14 @@ try{
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready,'Service failed to start');
  assert.equal((await fetch(origin+'/api/ledger')).status,401);
+ const login=await request('/api/session/login',{method:'POST'});
+ assert.equal(login.status,204);
+ const cookie=login.headers.get('set-cookie');assert(cookie);assert.match(cookie,/HttpOnly/i);assert.match(cookie,/SameSite=Strict/i);
+ const session=cookie.split(';')[0];
+ assert.equal((await fetch(origin+'/api/ledger',{headers:{cookie:session}})).status,200);
+ assert.equal((await fetch(origin+'/api/session/logout',{method:'POST',headers:{cookie:session,origin:'https://invalid.example'}})).status,403);
+ assert.equal((await fetch(origin+'/api/session/logout',{method:'POST',headers:{cookie:session,origin}})).status,204);
+ assert.equal((await fetch(origin+'/api/ledger',{headers:{cookie:session}})).status,401);
  assert.equal((await request('/')).status,200);
  assert.equal((await request('/manifest.webmanifest')).status,200);
  const ledger=await (await request('/api/ledger')).json();
