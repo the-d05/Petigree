@@ -35,6 +35,7 @@ pinned.devDependencies={...pinned.devDependencies,playwright:'1.56.1'};
 writeFileSync('package.json',JSON.stringify(pinned,null,2)+'\n');
 run(['install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund']);
 const decisions=[];
+const majorDecisions=[];
 let report=audit('02-with-browser-tooling');
 for(let round=1;round<=4&&report.metadata.vulnerabilities.total>0;round++){
  const manifest=readPackage(),updates=new Map();
@@ -55,10 +56,58 @@ for(let round=1;round<=4&&report.metadata.vulnerabilities.total>0;round++){
  if(!updates.size&&JSON.stringify(next.vulnerabilities)===JSON.stringify(report.vulnerabilities)){report=next;break;}
  report=next;
 }
+// Preserve the minor-only result even when a major migration fails.
+copyFileSync('package.json',join(output,'minor-package.json'));
+copyFileSync('package-lock.json',join(output,'minor-package-lock.json'));
+writeFileSync(join(output,'minor-audit.json'),JSON.stringify(report,null,2)+'\n');
+if(process.argv.includes('--allow-major')&&report.metadata.vulnerabilities.total>0){
+ const manifest=readPackage();
+ const framework=new Set(['@sveltejs/kit','@sveltejs/adapter-node','vitest','vite','@sveltejs/vite-plugin-svelte','svelte','svelte-check','typescript']);
+ const fixes=new Map();
+ for(const advisory of Object.values(report.vulnerabilities)){
+  const fix=advisory.fixAvailable;
+  if(fix&&typeof fix==='object'&&fix.isSemVerMajor&&framework.has(fix.name)&&Object.hasOwn(manifest.devDependencies,fix.name))fixes.set(fix.name,fix.version);
+ }
+ if(fixes.size){
+  // Record peer and engine requirements before changing the graph.
+  const metadata={};
+  for(const [name,version] of fixes){
+   const info=run(['view',name+'@'+version,'peerDependencies','engines','--json']);
+   metadata[name]=JSON.parse(info.stdout);
+   majorDecisions.push({name,from:manifest.devDependencies[name],to:version,reason:'npm audit recommended major fix'});
+   manifest.devDependencies[name]=version;
+  }
+  writeFileSync(join(output,'major-peer-requirements.json'),JSON.stringify(metadata,null,2)+'\n');
+  const minorManifest=readFileSync('package.json');
+  const minorLock=readFileSync('package-lock.json');
+  const attempt=()=>{
+   writeFileSync('package.json',JSON.stringify(manifest,null,2)+'\n');
+   return run(['install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund','--strict-peer-deps','--engine-strict'],{allowFailure:true});
+  };
+  let install=attempt();
+  writeFileSync(join(output,'major-resolution-first.txt'),install.stdout+'\n'+install.stderr);
+  if(install.status!==0){
+   // Align only build tooling peers with their current stable versions; do not use
+   // --force, --legacy-peer-deps or disable the declared Node engine checks.
+   writeFileSync('package.json',minorManifest);writeFileSync('package-lock.json',minorLock);
+   for(const name of ['vite','@sveltejs/vite-plugin-svelte','svelte-check']){
+    const version=JSON.parse(run(['view',name+'@latest','version','--json']).stdout);
+    if(typeof version!=='string'||!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version))throw Error('Unexpected stable version for '+name);
+    majorDecisions.push({name,from:manifest.devDependencies[name],to:version,reason:'align toolchain peers after strict resolution failure'});
+    manifest.devDependencies[name]=version;
+   }
+   install=attempt();
+   writeFileSync(join(output,'major-resolution-aligned.txt'),install.stdout+'\n'+install.stderr);
+  }
+  writeFileSync(join(output,'major-decisions.json'),JSON.stringify(majorDecisions,null,2)+'\n');
+  if(install.status!==0)throw Error('Major remediation could not be strictly resolved; inspect retained reports');
+  report=audit('major-candidate-audit');
+ }
+}
 copyFileSync('package.json',join(output,'candidate-package.json'));
 copyFileSync('package-lock.json',join(output,'candidate-package-lock.json'));
 writeFileSync(join(output,'candidate-audit.json'),JSON.stringify(report,null,2)+'\n');
-writeFileSync(join(output,'decisions.json'),JSON.stringify({original:first.metadata.vulnerabilities,candidate:report.metadata.vulnerabilities,updates:decisions,remaining:report.vulnerabilities},null,2)+'\n');
-console.log(JSON.stringify({original:first.metadata.vulnerabilities,candidate:report.metadata.vulnerabilities,updates:decisions},null,2));
+writeFileSync(join(output,'decisions.json'),JSON.stringify({original:first.metadata.vulnerabilities,candidate:report.metadata.vulnerabilities,updates:decisions,majorUpdates:majorDecisions,remaining:report.vulnerabilities},null,2)+'\n');
+console.log(JSON.stringify({original:first.metadata.vulnerabilities,candidate:report.metadata.vulnerabilities,updates:decisions,majorUpdates:majorDecisions},null,2));
 // A candidate can be inspected even when non-major remediation is insufficient.
 // The calling workflow validates it but never modifies the repository.

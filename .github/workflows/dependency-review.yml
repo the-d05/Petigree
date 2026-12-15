@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Generate audit and non-major remediation candidate
-        run: node scripts/dependency-review.mjs "$RUNNER_TEMP/petigree-dependency-review"
+      - name: Generate audit and isolated major remediation candidate
+        run: node scripts/dependency-review.mjs "$RUNNER_TEMP/petigree-dependency-review" --allow-major
       - name: Verify candidate clean install
         run: npm ci --no-audit --no-fund
       - run: npm run check
@@ -28,6 +28,12 @@ jobs:
       - run: npm run build
       - run: node scripts/smoke.mjs
       - run: node scripts/https-smoke.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/browser.mjs
+      - run: node scripts/household.mjs
+      - run: node scripts/visual.mjs
+      - name: Require zero unresolved advisories in the proposed full graph
+        run: npm audit --json
       - name: Retain full advisory and proposed lock evidence
         if: always()
         uses: actions/upload-artifact@v4
