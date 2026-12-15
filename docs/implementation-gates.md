@@ -8,8 +8,8 @@ Evidence: https://github.com/the-d05/Petigree/actions/runs/49609976779
 
 ## Outstanding
 - Browser acceptance: touch gestures, multi-device concurrency and offline restart. Multi-entry outbox, dry replacement and undo/redo regression passed run 49615463067.
-- Nutrition: remaining-day recommendations now omit elapsed meals and served pairs; reference provenance and stable plan snapshots remain. Validate elapsed-window behavior.
-- Care: recurring schedules and attachments implemented; attachment security regression passed run 49614322760. Retention/deletion policy remains.
+- Nutrition: remaining-day recommendations now omit elapsed meals and served pairs; reference provenance and product version catalog implemented; stable plan snapshots remain. Validate elapsed-window behavior.
+- Care: recurring schedules and attachments implemented; attachment security regression passed run 49614322760. Explicit document deletion with reason and metadata-only audit implemented; backups retain historical data until rotated. Broader retention policy remains.
 - Security: Session-only private routes, login screen and logout implemented; browser flow verified; bounded login throttling implemented, validation and HTTPS acceptance outstanding.
 - Packaging: dependency lock, comprehensive vulnerability review, installation and upgrade acceptance. Initial SQLite schema migration and backup restoration are implemented and tested.
 - Presentation: original generic SVG food/character artwork and reduced-motion animation implemented; tablet usability and private likeness acceptance remain.

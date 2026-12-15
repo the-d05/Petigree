@@ -56,6 +56,16 @@ try{
  const invalid=new FormData();invalid.set('careId',correction.id);invalid.set('file',new Blob(['<html>bad</html>']),'bad.pdf');
  assert.equal((await fetch(origin+'/api/attachments',{method:'POST',headers:{cookie:activeCookie,origin},body:invalid})).status,400);
  const archive=await (await request('/api/export')).json();assert.equal(archive.attachments[0].sha256,attachment.sha256);
+ const originalProfile=await (await request('/api/profile')).json();
+ const updateProfile=body=>request('/api/profile',{method:'PUT',body:JSON.stringify(body)});
+ assert.equal((await updateProfile({...originalProfile,target:{min:180,max:210}})).status,400);
+ const configured={...originalProfile,target:{min:180,max:210,source:'Synthetic owner reference'},foods:{...originalProfile.foods,pate:{...originalProfile.foods.pate,name:'Synthetic product version'}}};
+ const configuredResponse=await updateProfile(configured);assert.equal(configuredResponse.status,200);
+ const revised=await configuredResponse.json();assert.notEqual(revised.foods.pate.id,originalProfile.foods.pate.id);
+ const profileArchive=await (await request('/api/export')).json();assert(profileArchive.productHistory.some(v=>v.product.id===originalProfile.foods.pate.id));assert(profileArchive.productHistory.some(v=>v.product.id===revised.foods.pate.id));
+ const deletion=await request('/api/attachments/'+attachment.id,{method:'DELETE',body:JSON.stringify({reason:'Synthetic retention test'})});assert.equal(deletion.status,204);
+ assert.equal((await request('/api/attachments/'+attachment.id)).status,404);
+ const deletionExport=await (await request('/api/export')).json();assert.equal(deletionExport.attachments.length,0);assert.equal(deletionExport.attachmentDeletionAudit[0].id,attachment.id);
  const undo=await post({eventId:randomUUID(),at:new Date().toISOString(),expected:1,reverse:event.eventId});
  assert.equal(undo.status,200);assert.equal(Object.keys((await undo.json()).records).length,0);
  const stream=await request('/api/ledger/stream');assert.equal(stream.status,200);const reader=stream.body.getReader();const chunk=await reader.read();assert.match(new TextDecoder().decode(chunk.value),/"revision":2/);await reader.cancel();
