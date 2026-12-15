@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { emptyLedger, execute, reverseLatest, foodLabels } from './feeding';
+import { emptyLedger, execute, reverseLatest, reverseEvent, foodLabels } from './feeding';
 import type { FoodVersion } from './nutrition';
 const food:FoodVersion={id:'test-v1',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true};
 const at='2026-01-01T12:00:00Z';
@@ -60,5 +60,31 @@ describe('leftover reconciliation',()=>{
   expect(s.records.a.finalizedAt).toBeNull();
   s=execute(s,{type:'remove',id:'a',consumed:.5},'e3',at);
   expect(s.records.a.discarded).toBe(.5);
+ });
+});
+
+describe('retry and targeted correction',()=>{
+ it('returns unchanged ledger for identical retry despite old revision',()=>{
+  const a=execute(emptyLedger(),serve('a'),'e1',at,0);
+  expect(execute(a,serve('a'),'e1',at,0)).toBe(a);
+ });
+ it('reverses unrelated earlier event without affecting later entry',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  const dry:FoodVersion={...food,id:'dry-v1',category:'dry'};
+  s=execute(s,{...serve('b',dry),dryMode:'top-up'},'e2',at);
+  s=reverseEvent(s,'e1','e3',at);
+  expect(s.records.a).toBeUndefined();
+  expect(s.records.b.offered).toBe(1);
+  expect(reverseEvent(s,'e1','e3',at,2)).toBe(s);
+ });
+ it('rejects reversal after another observation',()=>{
+  let s=execute(emptyLedger(),serve('a'),'e1',at);
+  s=execute(s,{type:'observe',id:'a',consumed:.5},'e2',at);
+  expect(()=>reverseEvent(s,'e1','e3',at)).toThrow('Undo conflict');
+ });
+ it('does not automatically finalize unknown grazing food',()=>{
+  const dry:FoodVersion={...food,id:'dry-v1',category:'dry'};
+  const s=execute(emptyLedger(),{...serve('a',dry),dryMode:'top-up'},'e1',at);
+  expect(()=>execute(s,{type:'finalize',id:'a'},'e2',at)).toThrow('Reconcile');
  });
 });
