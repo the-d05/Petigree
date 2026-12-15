@@ -45,3 +45,25 @@ describe('protected limits and stability',()=>{
   expect(plan({...input,previous,treatLimit:2}).items).toEqual(plan({...input,treatLimit:2}).items);
  });
 });
+it('honors an independent energy preference without changing the clinical range',()=>{
+ const target=Object.freeze({min:138,max:180});
+ const input={foods,target,history:[],day:'2026-01-08',treatLimit:2};
+ expect(plan({...input,preference:{kcal:170}}).kcal).toBe(170);
+ expect(plan({...input,preference:{kcal:138}}).kcal).toBe(138);
+ expect(plan({...input,preference:{kcal:181}}).feasible).toBe(false);
+ expect(plan({...input,target:null,preference:{kcal:170}}).items).toEqual([]);
+});
+it('breaks equal energy ties with the household moisture choice',()=>{
+ const input={foods:{...foods,lickable:{...foods.lickable,kcalPerServing:32}},target:{min:170,max:170},history:[],day:'2026-01-08',treatLimit:2};
+ for(const moistureChoice of ['pate','lickable'] as const){
+  const p=plan({...input,preference:{moistureChoice}});
+  expect(p.kcal).toBe(170);
+  expect(p.items.filter(i=>i.category==='pate')).toHaveLength(moistureChoice==='pate'?4:3);
+ }
+});
+
+it('does not offset assumed intake against the next day',()=>{
+ const input={foods,target:{min:180,max:200},day:'2026-01-08',treatLimit:20};
+ const history=Array.from({length:7},(_,i)=>({day:'2026-01-0'+(i+1),kcal:350,supplemental:180,completeLog:true,reliable:false}));
+ expect(plan({...input,history})).toEqual(plan({...input,history:[]}));
+});

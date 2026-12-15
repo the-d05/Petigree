@@ -1,4 +1,5 @@
 <script lang="ts">
+ import Retention from '$lib/components/Retention.svelte';
  import {localMinute as careMinute,nextReminder,dueInstant} from '$lib/domain/care-time';
  let savingCare=$state(false);
  import {defaultWindows,scheduledMeals,elapsedAt,type MealWindows} from '$lib/domain/meal-windows';
@@ -7,7 +8,7 @@
  import {onMount} from 'svelte';
  import FoodSprite from '$lib/components/FoodSprite.svelte';
  import CatSprite from '$lib/components/CatSprite.svelte';
- import {enqueue,pending,deliver,removePending,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '$lib/client/outbox';
+ import {enqueue,pending,deliver,restage,replaceReviewed,discardReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '$lib/client/outbox';
  import {adjustRing,snapRing} from '$lib/domain/radial';
  import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
@@ -20,14 +21,25 @@
  let busy=$state(false);
  let queued=$state(0), blocked=$state(false);
  let confirmed:Ledger=emptyLedger();
- type OfflineProfile={foods:Record<Category,Product>;zone:string;name:string;target:{min:number;max:number;source?:string}|null;treatLimit:number;mealWindows?:MealWindows};
+ let profileRevision=0,draftRevision=0;
+ import type {Preference} from '$lib/domain/planner';
+ let preference=$state<Preference>({}),draftPreference=$state<Preference>({});
+ type OfflineProfile={preference?:Preference;revision?:number;foods:Record<Category,Product>;zone:string;name:string;target:{min:number;max:number;source?:string}|null;treatLimit:number;mealWindows?:MealWindows};
  let trustedDevice=$state(false),offline=$state(false),snapshotExpiry=0;
- async function cacheFeeding(){if(!trustedDevice||!snapshotExpiry||snapshotExpiry<=Date.now())return;await saveSnapshot({profile:{foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:JSON.parse(JSON.stringify(confirmed)),completeDays:[...completeDays],expires:snapshotExpiry});}
- function applyProfile(profile:OfflineProfile){mealWindows=profile.mealWindows??defaultWindows;foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;targetSource=profile.target?.source??'';savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;}
- async function enableOffline(){try{if(offline||!ready)return;trustedDevice=true;snapshotExpiry=Date.now()+12*60*60*1000;await cacheFeeding();}catch(e){trustedDevice=false;error=String(e);}}
+ async function cacheFeeding(enable=false){if(!trustedDevice||!snapshotExpiry||snapshotExpiry<=Date.now())return;await saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:JSON.parse(JSON.stringify(confirmed)),completeDays:[...completeDays],expires:snapshotExpiry},enable);}
+ function applyProfile(profile:OfflineProfile){preference=profile.preference??{};profileRevision=profile.revision??0;mealWindows=profile.mealWindows??defaultWindows;foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;targetSource=profile.target?.source??'';savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;}
+ async function enableOffline(){try{if(offline||!ready)return;trustedDevice=true;snapshotExpiry=Date.now()+12*60*60*1000;await cacheFeeding(true);}catch(e){trustedDevice=false;error=String(e);}}
  async function disableOffline(){trustedDevice=false;snapshotExpiry=0;await clearSnapshot();}
  function preview(base:Ledger,request:Pending){return request.action?execute(base,request.action,request.eventId,request.at,request.expected):reverseEvent(base,request.reverse!,request.eventId,request.at,request.expected);}
- function project(requests:Pending[]){ledger=requests.reduce(preview,confirmed);}
+ function project(requests:Pending[]){
+  queued=requests.length;
+  try{ledger=requests.reduce(preview,confirmed);}
+  catch{ledger=confirmed;blocked=true;throw new SyncConflict();}
+ }
+ async function expiredSession(){
+  ready=false;
+  try{await disableOffline();}finally{location.replace('/login');}
+ }
  let previousAngle:number|null=null, ringPosition=0;
  let day=$state('');
  let completeDays=$state<string[]>([]);
@@ -47,7 +59,7 @@
  import ProductDetails from '$lib/components/ProductDetails.svelte';
  import type {LabelDetails} from '$lib/domain/calibration';
  type Product=FoodVersion & LabelDetails & {name:string;source:string;servingUnit:string};
- import {options,keys,observationLines,type Observation} from '$lib/domain/observation';
+ import {reviewPrompts,options,keys,observationLines,type Observation} from '$lib/domain/observation';
  let observation=$state<Observation>({});
  type Care={observation?:Observation;id:string;kind:string;at:string;title:string;notes:string;weightKg?:number;bcs?:number;dueAt:string|null;repeatDays?:number;supersedes?:string;correctionReason?:string};
  let care=$state<Care[]>([]);
@@ -71,14 +83,14 @@
  let localMinute=$state(0);
  function updateClock(){const now=new Date();day=localDay(now.toISOString(),zone);const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);localMinute=Number(parts.find(p=>p.type==='hour')?.value)*60+Number(parts.find(p=>p.type==='minute')?.value);}
  let elapsedMeals=$derived(elapsedAt(localMinute,mealWindows));
- let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':'serving'}])) as Record<Category,Product>);
+ let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':category==='dry'?'1/8 cup':'serving'}])) as Record<Category,Product>);
  let records=$derived(Object.values(ledger.records));
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
  let savedPlan=$state<{id:string;revision:number;createdAt:string;day:string;zone:string;result:ReturnType<typeof plan>}|null>(null);
  async function recordPlan(){if(offline||queued||!ready)return;try{const res=await fetch('/api/plan',{method:'POST'});if(res.ok)savedPlan=await res.json();}catch{/* local preview remains available */}}
- let recommendation=$derived(day?plan({foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,elapsedMeals}):null);
+ let recommendation=$derived(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,elapsedMeals}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -87,13 +99,13 @@
  let selected=$state(false);
  let ready=$state(false);
  let heldCount=$state(0);
- async function refresh(){try{const res=await fetch('/api/ledger');if(res.status===401){await disableOffline();ready=false;location.replace('/login');return;}if(!res.ok)throw Error('Connection unavailable');offline=false;const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){confirmed=next;project(await pending());}updateClock();await cacheFeeding();}catch(e){offline=true;error=String(e);}}
+ async function refresh(){try{const res=await fetch('/api/ledger');if(res.status===401){await disableOffline();ready=false;location.replace('/login');return;}if(!res.ok)throw Error('Connection unavailable');offline=false;const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){confirmed=next;updateClock();await cacheFeeding();project(await pending());}}catch(e){if(e instanceof SyncConflict){error='Pending records require review.';return;}offline=true;error=String(e);}}
  let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
  async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
  async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');completeDays=await res.json();}catch(e){error=String(e);}}
- async function loadSettings(){try{const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;}const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(p.status===401||c.status===401){await disableOffline();location.replace('/login');return;}if(!p.ok||!c.ok)throw Error('Unable to load settings');applyProfile(await p.json());care=await c.json();await loadAttachments();await loadHistory();await refresh();ready=day!=='';await cacheFeeding();}catch(e){const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;offline=true;applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;const requests=await pending();queued=requests.length;try{project(requests);ready=true;}catch{blocked=true;ledger=confirmed;ready=false;}updateClock();}else error=String(e);}}
- function openTab(name:string){if(name==='Settings'&&tab!=='Settings'){draftName=petName;draftZone=zone;draftWindows=JSON.parse(JSON.stringify(mealWindows));draftFoods=JSON.parse(JSON.stringify(foods));targetSource=savedTarget?.source??'';minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}tab=name;}
- async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:draftName,zone:draftZone,foods:draftFoods,mealWindows:draftWindows,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy,source:targetSource}:null,treatLimit})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
+ async function loadSettings(){try{const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;}const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(p.status===401||c.status===401){await disableOffline();location.replace('/login');return;}if(!p.ok||!c.ok)throw Error('Unable to load settings');applyProfile(await p.json());care=await c.json();await loadAttachments();await loadHistory();await refresh();ready=day!=='';await cacheFeeding();}catch(e){const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;offline=true;applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;const requests=await pending();queued=requests.length;try{project(requests);ready=true;}catch{blocked=true;ledger=confirmed;ready=true;}updateClock();}else error=String(e);}}
+ function openTab(name:string){if(name==='Settings'&&tab!=='Settings'){draftPreference={...preference};draftRevision=profileRevision;draftName=petName;draftZone=zone;draftWindows=JSON.parse(JSON.stringify(mealWindows));draftFoods=JSON.parse(JSON.stringify(foods));targetSource=savedTarget?.source??'';minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}tab=name;}
+ async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:draftRevision,preference:draftPreference,name:draftName,zone:draftZone,foods:draftFoods,mealWindows:draftWindows,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy,source:targetSource}:null,treatLimit})});if(res.status===409)throw Error('Settings changed on another device. Reload before editing again.');if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
  async function addCare(){if(savingCare)return;savingCare=true;try{const entry={id:crypto.randomUUID(),kind:careKind,...(careKind==='observation'?{observation}:{}),at:correction?.at??new Date().toISOString(),...(correction?{supersedes:correction.id,correctionReason}:{}),title:careTitle,notes:careNotes,dueAt:careDue?(correction?.dueAt&&careDue===careMinute(correction.dueAt,zone)?correction.dueAt:dueInstant(careDue,zone)):null,...(repeatDays!==undefined?{repeatDays}:{}),...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};
   const send=(ack='')=>fetch('/api/care',{method:'POST',headers:{'content-type':'application/json',...(ack?{'X-Confirm-Record':ack}:{})},body:JSON.stringify(entry)});
   let res=await send();
@@ -114,28 +126,62 @@
  async function flush(){
  if(busy||held)return;
  busy=true;
- try{if(offline&&!navigator.onLine)return;const requests=await pending();queued=requests.length;blocked=false;
- for(const request of requests){confirmed=await deliver(request);queued--;project(await pending());await cacheFeeding();}
+ try{if(!navigator.onLine)return;if(!ready||offline){await loadSettings();if(!ready||offline)return;}const requests=await pending();queued=requests.length;blocked=false;
+ for(const request of requests){confirmed=await deliver(request);await cacheFeeding();project(await pending());}
  await refresh();await loadHistory();await recordPlan();
- }catch(e){blocked=e instanceof SyncConflict;error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
+ }catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
  }
- async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0]){for(const entry of requests)await removePending(entry.eventId);}queued=0;ledger=confirmed;blocked=false;await flush();}
- onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(offline&&trustedDevice&&snapshotExpiry<=Date.now()){ready=false;void disableOffline();}if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
+ async function retryReviewed(){
+  if(!blocked||busy||!ready||!navigator.onLine)return;
+  busy=true;
+  try{
+   const response=await fetch('/api/ledger');
+   if(!response.ok)throw Error('Server unavailable. Sign in again if needed.');
+   const latest=await response.json() as Ledger;
+   const requests=await pending();
+   const next=restage(latest,requests,preview);
+   const details=requests.map(r=>r.at+' · '+(r.action?.type??'reverse')+(r.action?.type==='serve'?' '+r.action.meal+' '+foodLabels[r.action.food.category]+' × '+r.action.offered:''));
+   const changed=latest.events.filter(e=>e.revision>(requests[0]?.expected??latest.revision));
+   const changes=changed.flatMap(e=>e.changes.map(c=>{
+    const r=c.after??c.before!;
+    return e.at+' · '+r.meal+' '+foodLabels[r.food.category]+' · '+(c.after?'consumed '+(c.after.consumed??'unknown'):'removed');
+   }));
+   if(!window.confirm(['Retry the following pending entries?',...details,'Server changes since recording:',...changes,'Check for duplicates and corrections before applying.'].join('\n')))return;
+   await replaceReviewed(requests,next);
+   blocked=false;error='';
+  }catch(e){error='Cannot apply pending records: '+String(e);return;}
+  finally{busy=false;}
+  await flush();
+ }
+ async function discardConflict(){
+  if(!blocked||busy||!ready)return;
+  busy=true;
+  try{
+   const requests=await pending();
+   const details=requests.map(r=>r.at+' · '+(r.action?.type??'reverse')+(r.action?.type==='serve'?' '+r.action.meal+' '+foodLabels[r.action.food.category]+' × '+r.action.offered:''));
+   if(requests.length&&!window.confirm(['Discard '+requests.length+' unsynced entries on this device? This cannot be undone.',...details].join('\n')))return;
+   await discardReviewed(requests);
+   queued=0;ledger=confirmed;blocked=false;error='';
+  }catch(e){error=String(e);return;}
+  finally{busy=false;}
+  await flush();
+ }
+ onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(trustedDevice&&snapshotExpiry<=Date.now()){trustedDevice=false;snapshotExpiry=0;void readSnapshot();if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}}if(!busy&&!held&&!blocked)void flush();},5000);const reconnect=()=>{offline=true;void flush();};window.addEventListener('online',reconnect);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',reconnect);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
-  if(!ready||busy||blocked||(offline&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
+  if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
-  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;const requests=await pending();for(const entry of requests){confirmed=await deliver(entry);queued--;project(await pending());await cacheFeeding();}}
-  catch(e){blocked=e instanceof SyncConflict;error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
+  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;const requests=await pending();for(const entry of requests){confirmed=await deliver(entry);await cacheFeeding();project(await pending());}}
+  catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
   finally{busy=false;}
  }
  function existing(meal:Meal,category:Category){return today.filter(r=>r.meal===meal&&r.food.category===category).at(-1);}
- function tap(meal:Meal,category:Category){
+ function tap(meal:Meal,category:Category,extra=false){
   if(suppress){suppress=false;return;}
   if(category==='chase'){treatMeal=meal;treatCount=1;return;}
   if(category==='dry'){dryMeal=meal;return;}
   const r=existing(meal,category);
-  if(r&&meal!=='bonus'){if(r.finalizedAt){keyboardAdjust(r);return;}const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
+  if(r&&!extra&&meal!=='bonus'){if(r.finalizedAt){keyboardAdjust(r);return;}const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
   void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1});
  }
  function serveTreats(){if(treatMeal===null||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});treatMeal=null;}
@@ -153,16 +199,44 @@
  }
  function move(e:PointerEvent){
   if(!held){if(Math.hypot(e.clientX-startX,e.clientY-startY)>12)clearTimeout(timer);return;}
-  if(!dial||held.food.category==='chase')return;
+  if(held.food.category==='chase'){
+   const delta=Math.trunc((startY-e.clientY)/12);
+   heldCount=Math.max(0,Math.min(held.offered-held.discarded,(held.consumed??held.offered)+delta));
+   selected=heldCount!==(held.consumed??held.offered);
+   return;
+  }
+  if(!dial)return;
   const b=dial.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;
   if(Math.hypot(x,y)<25)return;
   const angle=(Math.atan2(x,-y)+2*Math.PI)%(2*Math.PI);
   if(previousAngle===null){ringPosition=angle/(2*Math.PI)*8;if(ringPosition<.5&&fraction>=6)ringPosition=8;}else{ringPosition=adjustRing(ringPosition,previousAngle,angle);}
   previousAngle=angle;fraction=snapRing(ringPosition);selected=true;
  }
- function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase')return;held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}}
+ function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase'){
+   if(selected){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}
+   return;
+  }held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}}
  function cancel(){clearTimeout(timer);held=null;suppress=true;}
+ function focusPanel(node:HTMLElement){
+  const opener=document.activeElement;
+  const controls=()=>Array.from(node.querySelectorAll<HTMLElement>('input:enabled,button:enabled'));
+  const onKey=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'){e.preventDefault();dryMeal=null;treatMeal=null;held=null;suppress=false;return;}
+   if(e.key!=='Tab')return;
+   const list=controls(),index=list.indexOf(document.activeElement as HTMLElement);
+   if(index<0||index===(e.shiftKey?0:list.length-1)){
+    e.preventDefault();list[e.shiftKey?list.length-1:0]?.focus();
+   }
+  };
+  node.addEventListener('keydown',onKey);
+  queueMicrotask(()=>{if(node.isConnected&&!(held&&suppress))controls()[0]?.focus({preventScroll:true});});
+  return {destroy(){
+   node.removeEventListener('keydown',onKey);
+   if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true});
+  }};
+ }
  function keyboardAdjust(r:FoodRecord){
+  suppress=false;
   if(r.finalizedAt&&!window.confirm('Correct finalized '+foodLabels[r.food.category]+' from '+new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})+'? The original record stays in history.'))return;
   heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
 </script>
@@ -171,7 +245,7 @@
  <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if offline}<p role="status">Offline. Feeding changes are pending until server confirmation. Care documents and settings require a connection.</p>{/if}
  {#if error}<p role="alert">{error}</p>{/if}
- {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
+ {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy} onclick={retryReviewed}>Review and retry pending entries</button><button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
  {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if savedPlan&&savedPlan.revision===ledger.revision}<small>Recorded plan: {new Date(savedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
@@ -181,10 +255,14 @@
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
  <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
- <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
+ <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span>{#if category==='dry'}<small>{foods.dry.servingUnit}</small>{/if}<small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
- </div></section>
+ </div>
+ {#if meal!=='bonus'&&existing(meal,'pate')}
+ <button disabled={!ready||busy||blocked} onclick={()=>{suppress=false;tap(meal,'pate',true);}}>Add another Paté</button>
+ {/if}
+ </section>
  {/each}
  {#each records.filter(r=>!r.finalizedAt&&localDay(r.servedAt,zone)!==day) as r}
  <section><h2>Outstanding from earlier</h2><button onclick={()=>keyboardAdjust(r)}>{foodLabels[r.food.category]} · {localDay(r.servedAt,zone)}</button></section>
@@ -198,6 +276,7 @@
  {#each entry.details as line}<small>{line}</small>{/each}</p>
  {:else}<p>No entries recorded for this date.</p>{/each}
  </section>
+ {#each reviewPrompts(care) as prompt}<p>{prompt}</p>{/each}
  <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel}
  oncontextmenu={e=>e.preventDefault()} onclick={e=>{if(e.detail&&suppress){suppress=false;return;}keyboardAdjust(r);}}>
  {r.finalizedAt?'Finalized · Hold to correct or activate for options · ':''}{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
@@ -214,18 +293,68 @@
  {/each}
  <label>Estimated moisture from food (mL, excludes drinking water)<input type="number" min="0" step="any" bind:value={observation.foodWaterMl}/></label>
  </fieldset>{/if}<label>Notes<textarea bind:value={careNotes}></textarea></label><label>Next due in {zone} (optional)<input type="datetime-local" bind:value={careDue}/></label><label>Repeat interval in days (optional)<input type="number" min="1" max="3650" step="1" bind:value={repeatDays}/></label>{#if correction}<label>Correction reason<input required bind:value={correctionReason}/></label><button type="button" onclick={clearCare}>Cancel correction</button>{/if}<button type="submit" disabled={savingCare}>{correction?'Save correction':'Record'}</button></form></section>
- {:else if draftFoods}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label><label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>{/if}
+ {:else if draftFoods}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label></fieldset><fieldset><legend>Planning preferences</legend>
+ <small>Optional. These choices do not change the reference range. Clear preferred energy when disabling planning.</small>
+ <label>Preferred daily kcal<input type="number" step="any" min={minEnergy??1} max={maxEnergy} bind:value={draftPreference.kcal}/></label>
+ <label>Preferred food for moisture at equal energy<select bind:value={draftPreference.moistureChoice}><option value={undefined}>No preference</option><option value="pate">Paté</option><option value="lickable">Licky</option></select></label>
+ <small>Based on your label review. This does not estimate water intake.</small>
+ <label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
+ <Retention {zone} afterDelete={()=>{clearCare();care=[];attachments=[];attachmentCare='';attachmentFiles=undefined;deleting=null;deleteReason='';void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
 </main>
-{#if dryMeal!==null}<div class="overlay" role="presentation"><div class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
-{#if treatMeal!==null}<div class="overlay" role="presentation"><div class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
+{#if dryMeal!==null}<div class="overlay" role="presentation"><div use:focusPanel class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
+{#if treatMeal!==null}<div class="overlay" role="presentation"><div use:focusPanel class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
 {#if held}
- <div class="overlay" role="presentation"><div class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
- {#if held.food.category==='chase'}<label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
+ <div class="overlay" role="presentation"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
+ {#if held.food.category==='chase'}<small>Drag up or down to adjust by whole pieces.</small><label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
  <label>Accessible portion adjustment<input type="range" min="0" max="8" step="1" bind:value={fraction} onchange={()=>{selected=true;up();}} /></label>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
  </div></div>
 {/if}
 <style>
- :global(body){margin:0;background:#202934;color:#e8d8bb;font-family:system-ui,sans-serif}main{max-width:720px;margin:auto;padding:16px 16px 90px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:1.8rem}h2{font-size:1.1rem;margin:0 0 10px}section{background:#2d3945;border-radius:12px;margin:10px 0;padding:14px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.summary p{grid-column:1/-1;margin:0}strong,small{display:block}strong{font-size:1.6rem}.foods{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:inherit;background:#384755;border:1px solid #526370;border-radius:10px;padding:12px;min-height:48px;cursor:pointer}.food{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:pan-y;user-select:none}.sprite{font-size:2.4rem;color:#c7aa80}.ghost .sprite{opacity:.3}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;background:#202934;padding:12px}nav button.active{background:#536b60}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0008;pointer-events:none}.dial{background:#283643;border-radius:24px;padding:16px;width:220px;pointer-events:auto}.dial svg{width:100%}.dial input{width:100%}
+ :global(body){margin:0;background:#202934;color:#e8d8bb;font-family:system-ui,sans-serif}main{max-width:720px;margin:auto;padding:16px 16px 90px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:1.8rem}h2{font-size:1.1rem;margin:0 0 10px}section{background:#2d3945;border-radius:12px;margin:10px 0;padding:14px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.summary p{grid-column:1/-1;margin:0}strong,small{display:block}strong{font-size:1.6rem}.foods{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:inherit;background:#384755;border:1px solid #526370;border-radius:10px;padding:12px;min-height:48px;cursor:pointer}.food{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:pan-y;user-select:none}.sprite{font-size:2.4rem;color:#c7aa80}.ghost .sprite{opacity:.3}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;background:#202934;padding:12px}nav button.active{background:#536b60}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0008;pointer-events:auto}.dial{background:#283643;border-radius:24px;padding:16px;width:220px;pointer-events:auto}.dial svg{width:100%}.dial input{width:100%}
 form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font:inherit;padding:8px;border-radius:6px;border:1px solid #71818d;background:#202934;color:inherit}fieldset{display:grid;gap:8px;border:1px solid #71818d;border-radius:8px}a{color:#b4d4eb}
+
+ :global(html){scroll-padding-bottom:100px;color-scheme:dark}
+ :global(body){background:#17222e;color:#f4e8d5;line-height:1.45;overflow-wrap:anywhere}
+ main :global(*){box-sizing:border-box;min-width:0}
+ header{justify-content:start;gap:12px;padding:4px 0 12px}
+ header span{margin-left:auto;font:14px monospace;flex:none;color:#adccce}
+ h1,h2,legend,.summary strong{font-family:ui-monospace,monospace;color:#ffd597}
+ h1{margin:0;line-height:1.15;letter-spacing:.03em}
+ h1 small{font:500 16px system-ui;letter-spacing:normal;color:#cae6dc}
+ h2{letter-spacing:.015em}
+ section{border:1px solid #415361;border-top:3px solid #516574;box-shadow:0 4px #101a24;background:#263747;margin:14px 0;border-radius:5px}
+ section p{margin:.65em 0}
+ small{color:#d0dee6;font-size:.9rem}
+ .summary{border-color:#628b80;background:#254044}
+ .summary strong{font-variant-numeric:tabular-nums}
+ .summary p{font-size:.9rem}
+ .foods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .food{padding:8px 2px;gap:2px}
+ .food small{font-size:.8rem}
+ .ghost .sprite{opacity:.68}
+ .food:not(.ghost){border-color:#9cd6c0;background:#305156}
+ button{border-radius:5px;box-shadow:inset 0 -3px #0003;border-color:#70869a}
+ button:hover:not(:disabled){background:#485f70}
+ button:disabled{cursor:default;color:#b8bec4;background:#303b47}
+ button:active:not(:disabled){box-shadow:inset 0 3px #0004}
+ nav{gap:5px;background:#17222efc;border-top:2px solid #465b6b;padding:9px 6px calc(9px + env(safe-area-inset-bottom))}
+ nav button{flex:1;max-width:176px;padding:6px 1px}
+ nav button.active{background:#a5d9c5;color:#142e33;border-color:#bfecd9;font-weight:700}
+ main :global(:focus-visible){outline:3px solid #ffe29f;outline-offset:2px}
+ main :global(input),main :global(select),main :global(textarea){min-width:0;max-width:100%;min-height:44px;font:inherit;color:inherit;background:#172636;border:1px solid #8293a1;padding:8px;border-radius:4px}
+ main :global(input[type=checkbox]){min-height:22px;width:22px;accent-color:#a5d9c5}
+ main :global(summary){cursor:pointer;color:#b8e6df;padding:10px 0}
+ main :global(fieldset){min-inline-size:0;margin:0;padding:10px}
+ .dial{max-height:88dvh;overflow:auto}
+ .dial input{box-sizing:border-box}
+ @media(max-width:460px){
+ main{padding:10px 10px 100px}
+ section{padding:10px}
+ header{gap:6px}
+ h1{font-size:1.4rem}
+ .foods{gap:5px}
+ nav button,.food{font-size:.9rem}
+ .summary small{font-size:.78rem}
+ }
 </style>

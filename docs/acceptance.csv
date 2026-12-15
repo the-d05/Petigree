@@ -1,0 +1,124 @@
+id,parent,criterion,implementation_area,status_at_7fae8fc,evidence_or_gap,candidate_status,candidate_evidence
+F01.01,F01,All four named tabs reachable,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F01.02,F01,Treats and Licky use approved labels,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F01.03,F01,Bonus rejects Paté,nutrition.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F01.04,F01,Each section exposes only its three allowed categories,nutrition.ts,unverified,verify all meal/category combinations,tested,visual.mjs
+F01.05,F01,Breakfast identifies a full configured eighth cup dry unit,profile.ts,unverified,verify breakfast configuration,tested,visual.mjs
+F02.01,F02,A new wet serving has unknown consumption,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F02.02,F02,Two taps on the same ordinary wet slot restore prior state,+page.svelte,unverified,double tap test missing,tested,browser.mjs
+F02.03,F02,Serve timestamp reflects tap rather than planned meal time,+page.svelte,unverified,tap clock assertion missing,tested,browser.mjs
+F02.04,F02,Additional primary Paté can be entered without erasing first serving,+page.svelte,gap,tap reverses existing slot,tested,browser.mjs
+F02.05,F02,Reused serving identifiers rejected,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F03.01,F03,Snap to eighths,radial.ts,tested,radial.test.ts,tested,radial.test.ts
+F03.02,F03,Neither endpoint wraps,radial.ts,tested,radial.test.ts,tested,radial.test.ts
+F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F03.04,F03,Scrolling before hold leaves revision unchanged,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F03.05,F03,Pointer cancel writes nothing,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F03.06,F03,Keyboard opens accessible non-drag slider,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,"Keyboard focus, slider, Escape and return focus passed. Full screen reader announcement review outstanding."
+F04.01,F04,Dismissed historical correction preserves revision,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F04.02,F04,Deliberate hold edits finalized portion,+page.svelte,tested,browser.mjs,tested,browser.mjs
+F05.01,F05,57 treats accepted despite normal planning range,feeding.ts,tested,browser.mjs,tested,browser.mjs
+F05.02,F05,Fractional treat counts rejected,feeding.ts,unverified,fraction rejection test missing,tested,multiday.test.ts
+F05.03,F05,Drag changes treat count by whole pieces,+page.svelte,gap,move skips chase,tested,browser.mjs
+F05.04,F05,Treat corrections preserve original and timestamped change,feeding.ts,unverified,delta audit test missing,tested,browser.mjs
+F06.01,F06,Cannot consume more than offered,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F06.02,F06,Observed fraction persists after next serving,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F06.03,F06,Unobserved finalization marked assumed,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F06.04,F06,Partial closure preserves unresolved amount,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F06.05,F06,Removal supports unknown intake,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F06.06,F06,API accepts only whole prepared portions,request.ts,gap,positive quantity accepts fractions,tested,smoke.mjs
+F07.01,F07,Top up permits open dry food,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F07.02,F07,Replacement requires reconciliation,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F07.03,F07,Open grazing carries across local midnight exactly once,+page.svelte,unverified,midnight browser test missing,tested,multiday.test.ts
+F08.01,F08,Undo restores prior automatic closure,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F08.02,F08,Dependent changes redo in order,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F08.03,F08,Reject unsafe reversal after later observation,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
+F09.01,F09,Reject reversed and overlapping windows,meal-windows.ts,tested,meal-windows.test.ts,tested,meal-windows.test.ts
+F09.02,F09,Configured end persists,profile.ts,tested,smoke.mjs,tested,smoke.mjs
+F09.03,F09,Bonus never elapses,meal-windows.ts,tested,meal-windows.test.ts,tested,meal-windows.test.ts
+N01.01,N01,Reference requires provenance,profile.ts,tested,smoke.mjs,tested,smoke.mjs
+N01.02,N01,Change planning preference without rewriting clinical reference,profile.ts,gap,no independent preference,tested,planner.test.ts
+N02.01,N02,Changed product archived under new ID,profile.ts,tested,smoke.mjs,tested,smoke.mjs
+N02.02,N02,Reject forged nutrition for existing product version,request.ts,gap,caller supplies snapshot,tested,smoke.mjs
+N03.01,N03,Reject invalid verification date,product.ts,tested,product.test.ts,tested,product.test.ts
+N03.02,N03,Require analysis basis for nutrients,product.ts,tested,product.test.ts,tested,product.test.ts
+N03.03,N03,Compute per-unit weight and energy from measured sample,calibration.ts,tested,product.test.ts,tested,product.test.ts
+N03.04,N03,Reject inconsistent sample-derived quantities,product.ts,tested,product.test.ts,tested,product.test.ts
+N03.05,N03,Label metadata persists after reload,ProductDetails.svelte,unverified,round-trip form test missing,tested,household.mjs
+N04.01,N04,Preserve core meals and two enrichment sessions,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+N04.02,N04,Infeasible target produces explanation,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+N04.03,N04,Unverified inputs suppress recommendation,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+N04.04,N04,Rank otherwise equivalent options by configured moisture preference,planner.ts,gap,no moisture input,tested,planner.test.ts
+N05.01,N05,Supplemental fraction weighted by total energy,nutrition.ts,tested,nutrition.test.ts,tested,nutrition.test.ts
+N05.02,N05,Increasing energy cannot inflate supplemental budget,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+N05.03,N05,Assumed intake does not trigger next-day restriction,planner.ts,unverified,history invariance test missing,tested,planner.test.ts
+N06.01,N06,Assumed energy separated from observed,nutrition.ts,tested,nutrition.test.ts,tested,nutrition.test.ts
+N06.02,N06,Unknown energy remains explicit,nutrition.ts,tested,nutrition.test.ts,tested,nutrition.test.ts
+N06.03,N06,Projected total distinguished from observed intake,+page.svelte,unverified,display test missing,tested,household.mjs
+N07.01,N07,Incomplete days excluded from reliable averages,history.ts,tested,history.test.ts,tested,history.test.ts
+N07.02,N07,Observed day requires explicit completeness,history.ts,tested,history.test.ts,tested,history.test.ts
+N08.01,N08,Same inputs retain snapshot identity after restart,plan-store.ts,unverified,restart snapshot test missing,tested,smoke.mjs
+N08.02,N08,Already served categories excluded from replanning,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+N09.01,N09,Stable feasible plan survives repeat planning,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+N09.02,N09,Limit accounts for earlier product versions,planner.ts,tested,planner.test.ts,tested,planner.test.ts
+J01.01,J01,Care and feeding ordered on configured local date,diary.ts,tested,diary.test.ts,tested,diary.test.ts
+J01.02,J01,Reversals identify original revision,diary.ts,tested,diary.test.ts,tested,diary.test.ts
+J02.01,J02,Annual coverage excludes today across leap day,history.ts,tested,history.test.ts,tested,history.test.ts
+J02.02,J02,Printable report labels insufficient annual history,report/+server.ts,tested,smoke.mjs,tested,smoke.mjs
+J03.01,J03,Absent observations differ from zero,observation.ts,tested,care.test.ts,tested,care.test.ts
+J03.02,J03,Zero food moisture labeled separately from drinking,report/+server.ts,tested,smoke.mjs,tested,smoke.mjs
+J03.03,J03,Optional appetite preference and enrichment survive correction,observation.ts,unverified,full entry workflow missing,tested,household.mjs
+J03.04,J03,Weight and appetite trends prompt review without diagnosis,+page.svelte,gap,no trend prompt,tested,household.mjs
+C01.01,C01,Record vet vaccination and grooming entries,care.ts,unverified,care form coverage missing,tested,household.mjs
+C01.02,C01,Validate positive kg and BCS 1 through 9,care.ts,unverified,bounds test missing,tested,household.mjs
+C02.01,C02,Possible duplicate requires current record acknowledgment,care.ts,tested,care.test.ts,tested,care.test.ts
+C02.02,C02,Recurring reminder preserves local time across DST,care-time.ts,tested,care.test.ts,tested,care.test.ts
+C02.03,C02,Ambiguous and skipped local times require review,care-time.ts,tested,care.test.ts,tested,care.test.ts
+C03.01,C03,Correction preserves original in audit,care.ts,tested,smoke.mjs,tested,smoke.mjs
+C04.01,C04,Unauthenticated download denied,attachments.ts,tested,smoke.mjs,tested,smoke.mjs
+C04.02,C04,Invalid file rejected,attachments.ts,tested,smoke.mjs,tested,smoke.mjs
+C04.03,C04,Deleted document inaccessible and audited,attachments.ts,tested,smoke.mjs,tested,smoke.mjs
+C05.01,C05,Escape private notes in printable report,report/+server.ts,tested,smoke.mjs,tested,smoke.mjs
+C05.02,C05,Emergency summary distinguishes medication history,report/emergency,tested,smoke.mjs,tested,smoke.mjs
+C05.03,C05,JSON retains attachment hashes,api/export,tested,smoke.mjs,tested,smoke.mjs
+C05.04,C05,CSV includes feeding version,api/export/csv,tested,smoke.mjs,tested,smoke.mjs
+C06.01,C06,Set private record retention with no default expiry,settings,gap,attachment deletion only,tested,retention.test.ts and retention-browser.mjs
+C06.02,C06,Preview affected dependencies before applying retention,settings,gap,absent,tested,retention.test.ts and retention-browser.mjs
+C06.03,C06,Stale preview cannot delete changed records,settings,gap,absent,tested,retention.test.ts and retention-browser.mjs
+C06.04,C06,Remove selected records without orphaning dependent files,settings,gap,absent,tested,retention.test.ts and retention-browser.mjs
+A01.01,A01,One Node production service builds,package.json,tested,npm run build,tested,npm run build
+A01.02,A01,SQLite opens populated legacy schema with native migration,store.ts,tested,store.test.ts,tested,store.test.ts
+A02.01,A02,Retry returns unchanged revision,store.ts,tested,store.test.ts,tested,store.test.ts
+A02.02,A02,Stale ledger write rejected,store.ts,tested,smoke.mjs,tested,smoke.mjs
+A02.03,A02,Stale profile save cannot overwrite newer edits,api/profile,gap,PUT ignores original revision,tested,smoke.mjs
+A03.01,A03,UTC maps to configured day across DST,calendar.ts,tested,calendar.test.ts,tested,calendar.test.ts
+A03.02,A03,Reject excessively future feeding events,store.ts,tested,smoke.mjs,tested,smoke.mjs
+A03.03,A03,Delayed captures preserve separate receipt timestamp,store.ts,unverified,receipt comparison test missing,tested,multiday.test.ts
+A04.01,A04,Second device receives remote ledger update,ledger/stream,tested,browser.mjs,tested,browser.mjs
+A04.02,A04,Reconnect refreshes settings and care changes,+page.svelte,unverified,resync coverage missing,tested,reconnect-browser.mjs
+A05.01,A05,Offline restart retains pending count,outbox.ts,tested,browser.mjs,tested,browser.mjs
+A05.02,A05,Reconnect drains queue into ledger,outbox.ts,tested,browser.mjs,tested,browser.mjs
+A05.03,A05,Stale queued action can be resolved without losing unrelated work,outbox.ts,unverified,conflict recovery test missing,tested,outbox.test.ts
+A05.04,A05,PWA installation launches signed-in shell,manifest.webmanifest,unverified,install test missing,unverified,Standalone manifest and signed-in launch URL exercised. OS installation unconfirmed.
+A06.01,A06,Unauthorized ledger read denied,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
+A06.02,A06,Foreign mutation origin rejected,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
+A06.03,A06,Login throttle returns 429,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
+A06.04,A06,Reject other-pet mutation,request.ts,gap,petId accepts arbitrary identifier,tested,smoke.mjs
+A07.01,A07,Log allowlist omits credentials and private notes,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
+A08.01,A08,Migrated event remains reversible,store.ts,tested,store.test.ts,tested,store.test.ts
+A08.02,A08,Restart restored copy with expected ledger and care state,backup.mjs,tested,smoke.mjs,tested,smoke.mjs
+A08.03,A08,Recovered attachment bytes match original hash,backup.mjs,unverified,attachment restore verification missing,tested,smoke.mjs
+A09.01,A09,Reproducible dependency installation,package-lock.json,tested,npm ci,tested,npm ci
+A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit --omit=dev,tested,npm audit --omit=dev
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,Check Actions on the published SHA. Local runs alone do not satisfy this check.
+A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
+A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
+A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
+A11.02,A11,Only synthetic household fixtures and approved assets,repository,unverified,tracked file audit required,tested,qualification.md source and tracked asset review
+E01.01,E01,HTTPS LXC systemd health and restart confirmed,deployment.md,external,external,external,external
+E02.01,E02,Portrait tablet household gesture acceptance,physical device,external,external,external,external
+E03.01,E03,Actual label calibration and clinical reference confirmed,household,external,external,external,external
+E04.01,E04,Backup retention and offline trust accepted,household,external,external,external,external
+X01.01,X01,Ambient scene custom likeness blend and label photo,product-baseline.md,optional,optional,optional,optional
+X02.01,X02,Inventory cost MQTT extra pets and mineral optimization,product-baseline.md,optional,optional,optional,optional

@@ -1,7 +1,9 @@
 import type {Category,FoodVersion,Meal,DailyTotal,Serving} from './nutrition';
 import {previousDays} from './calendar';
 export interface PlanItem { meal: Meal; category: Category; quantity: number }
+export type Preference={kcal?:number;moistureChoice?:'pate'|'lickable'};
 export interface PlanInput {
+  preference?:Preference;
   foods: Record<Category,FoodVersion & {dailyLimit?:number}>;
   previous?: readonly PlanItem[];
   target: {min:number;max:number} | null;
@@ -20,6 +22,10 @@ export function plan(input:PlanInput):PlanResult {
   if (!target || !Number.isFinite(target.min) || !Number.isFinite(target.max) || target.min<=0 || target.max<target.min || Object.values(foods).some(f=>!f.verified||f.kcalPerServing===null||!Number.isFinite(f.kcalPerServing)||f.kcalPerServing<0||f.adequacy==='unknown')) {
     return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Planning disabled: verify food profiles and nutritional reference. No nutritional suggestions available.']};
   }
+  const preferred=input.preference?.kcal;
+  const moisture=input.preference?.moistureChoice;
+  if(preferred!==undefined&&(!Number.isFinite(preferred)||preferred<target.min||preferred>target.max))
+    return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Choose a planning preference inside the reference range.']};
   const expected=previousDays(input.day,7);
   const recent=expected.map(d=>input.history.find(h=>h.day===d));
   const complete=recent.every(h=>h?.completeLog&&h.reliable&&Number.isFinite(h.kcal)&&h.kcal>0&&Number.isFinite(h.supplemental)&&h.supplemental>=0&&h.supplemental<=h.kcal);
@@ -44,7 +50,8 @@ export function plan(input:PlanInput):PlanResult {
     reasons:['Daily product or treat limit conflicts with past offers or protected meals and play sessions. Review limits and food choices. Recording remains available.']};
   const prior=remaining([...(input.previous??[])]);
   const delta=(items:PlanItem[],other:PlanItem[])=>items.filter(i=>!other.some(j=>j.category===i.category&&j.meal===i.meal&&i.quantity===j.quantity)).length;
-  let best:PlanResult|null=null,score=Infinity;
+  let best:PlanResult|null=null,score=Infinity,bestDistance=Infinity;
+  const preferredAtEnergy=new Map<number,{matches:number;rank:number;result:PlanResult}>();
   const maximum=sessions.length?Math.floor(available.get('chase')!):0;
   for(let treats=sessions.length;treats<=maximum;treats++){
     for(let mask=0;mask<8;mask++){
@@ -63,11 +70,26 @@ export function plan(input:PlanInput):PlanResult {
         // Cap supplemental budget at the minimum reference energy: adding complete food above that reference cannot improve the composition score.
         const feasible=excess===0&&deficit===0&&supplementalExcess<1e-9;
         const rank=changes*2+(excess+deficit)*1000+supplementalExcess*1000+(historyRatio!==null&&historyRatio>.1?supplemental*.5:0)-treats*.15+Math.max(0,kcal-target.min)*.01+future.filter(i=>i.meal==='fourth').reduce((n,i)=>n+(i.category==='dry'?2:1),0);
-        if(!best||(feasible&&!best.feasible)||(feasible===best.feasible&&rank<score)){score=rank;best={items:future,kcal,supplementalFraction:fraction,feasible,reasons:[]};}
+        // Compare only feasible options. A moisture preference never adds energy.
+        const distance=feasible&&preferred!==undefined?Math.abs(kcal-preferred):0;
+        const matches=feasible&&moisture?future.filter(i=>i.category===moisture).length:0;
+        const result:PlanResult={items:future,kcal,supplementalFraction:fraction,feasible,reasons:[]};
+        if(feasible&&moisture){
+          const atEnergy=preferredAtEnergy.get(kcal);
+          if(!atEnergy||matches>atEnergy.matches||(matches===atEnergy.matches&&rank<atEnergy.rank))
+            preferredAtEnergy.set(kcal,{matches,rank,result});
+        }
+        if(!best||(feasible&&!best.feasible)||(feasible===best.feasible&&
+          (distance<bestDistance||(distance===bestDistance&&rank<score)))){
+          bestDistance=distance;score=rank;best=result;
+        }
       }
     }
   }
   if(!best)return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
+  if(best.feasible&&best.kcal!==null)best=preferredAtEnergy.get(best.kcal)?.result??best;
+  if(preferred!==undefined)best.reasons.push('Preferred daily energy: '+preferred+' kcal within the unchanged reference range.');
+  if(moisture)best.reasons.push('At equal energy, favors '+(moisture==='pate'?'Paté':'Licky')+' for food moisture by household preference. No water intake inferred.');
   if(prior.length)best.reasons.push('Prefers fewer changes to the previous plan among compatible options.');
   if(served.length)best.reasons.push('Previously offered food less documented discards is reserved conservatively; suggestions omit already served meal/category pairs.');
   best.reasons.push('Preserves remaining primary meals and enrichment opportunities; elapsed meals are not reassigned.');

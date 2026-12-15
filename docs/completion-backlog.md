@@ -1,7 +1,9 @@
-# Prioritized completion backlog
+# Prioritized release backlog
 
-B2 verified F03, N03, N04, N09, J01, J03 and C02. See requirements-traceability.md.
+1. A09.03. Confirm hosted validation for the exact branch SHA, inspect each failure, fix and rerun. Local validation is recorded in qualification.md.
+2. F03.07 and E02. Exercise corrections with a screen reader, confirming names, amounts, announcements, focus and cancellation. Check portrait tablet gestures, dialog positioning and long Settings navigation with representative data.
+3. A05.04 and E01. On an authorized HTTPS installation, verify actual installed launch, service restart, trusted offline relaunch and reconnect. Verify proxy header handling, cookies and upload size.
+4. E03. Validate real product versions, measured units and nutritional reference with household input. Keep synthetic fixtures out of live data.
+5. E04. Decide backup lifespan and trusted devices. Rehearse isolated restore and review previously deleted content before reconnecting. No live deletion or deployment authorized.
 
-1. C06, release blocker. Map primary records, corrections, dependencies, attachments, exports, snapshots, local queues and backups. Provide user-configurable retention with no automatic expiry by default. Show a read-only preview and require deliberate confirmation for destructive actions. Test stale previews, interrupted writes, conflicts, retries, orphan prevention and restore behavior with synthetic data. Document limits for existing backups. Household policy requires E04 before live application.
-2. Regression coverage. Exercise product calibration and version changes, structured observations and duplicate medication confirmation end to end. Verify active and historical records after edits, export, restart and recovery.
-3. Release verification. Reconcile every baseline clause against code and tests, reopen gaps, verify hosted CI for the exact candidate and repeat populated migration and restore checks. Separate simulated device results from E01 through E04. No deployment or private data changes during verification.
+All other checks, their dependencies and evidence are tracked in acceptance.csv. Reopen any failed check before promotion.

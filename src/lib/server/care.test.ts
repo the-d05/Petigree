@@ -3,7 +3,7 @@ import {addCare,careRecords,DuplicateMedication} from './care';
 import {nextReminder,dueInstant} from '../domain/care-time';
 vi.mock('./db',()=>{
  let items:unknown[]=[];
- return {database:()=>({setting:()=>items,setSetting:(_:string,v:unknown[])=>{items=v;}})};
+ return {database:()=>({setting:(key:string)=>key==="care"?items:[],setSetting:(_:string,v:unknown[])=>{items=v;}})};
 });
 const zone='America/New_York';
 it('preserves instructed time across calendar and offset changes',()=>{

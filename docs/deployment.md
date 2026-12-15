@@ -9,3 +9,9 @@ See implementation-gates.md for current acceptance evidence. Before live use, va
 
 ## Retention and recovery
 Keep live SQLite and backups accessible only to the service account and authorized administrators. Document deletion removes the active application copy and records the reason; previous backups and SQLite storage pages may retain recoverable bytes. Select a household backup retention period before deployment; do not promise secure erasure from ordinary deletion. Rotate old backups according to that policy and test restoration separately. A trusted offline tablet retains a feeding-only snapshot for up to 12 hours; revoke sessions and clear local browser data if the device is lost.
+
+### Candidate recovery and privacy safeguards
+
+New snapshots created with scripts/backup.mjs exclude session records. Verify a prior cookie fails and authenticate again during an isolated restore. Older snapshots may include sessions. Rotate the restored password before use. Never restore over a running instance. Keep the original database and its sidecars intact until verification completes. Restore into a fresh private directory, check schema compatibility, record counts, sample attachments by hash and prior plan identity. Review removals made after the snapshot before allowing clients to reconnect. Retain or retire backups under the approved household policy.
+
+Settings retention defaults to no expiry. A period sets a review cutoff. It does not schedule deletion. Bulk review excludes reminders and includes all corrections and documents for eligible records. Confirmation expires after five minutes or a change to the selection state. Individual removal can include a reminder. Existing backups, downloaded exports and other devices require separate handling. Only identifiers, time and counts remain in the removal audit.

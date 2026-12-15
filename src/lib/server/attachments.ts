@@ -12,6 +12,8 @@ export async function addAttachment(careId:string,file:File){
  const bytes=Buffer.from(await file.arrayBuffer());
  const mime=bytes.subarray(0,5).toString()==='%PDF-'?'application/pdf':bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes.subarray(0,3).equals(Buffer.from([255,216,255]))?'image/jpeg':null;
  if(!mime)throw Error('Only PDF, PNG and JPEG files are accepted');
+ // The parent could have been deleted while the upload was being read.
+ if(!careAudit().some(r=>r.id===careId))throw Error('Unknown care record');
  const entries=all();
  if(entries.reduce((n,a)=>n+a.size,0)+bytes.length>50*1024*1024)throw Error('Attachment storage limit exceeded');
  const name=file.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,180)||'attachment';

@@ -1,0 +1,71 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const dir=await mkdtemp(join(tmpdir(),'petigree-visual-'));
+const origin='http://127.0.0.1:31983',password=randomUUID();
+const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31983',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'test.sqlite')},stdio:'inherit'});
+let browser;
+try{
+ let ready=false;
+ for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+ assert(ready);
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+ const output=await mkdtemp(join(tmpdir(),'petigree-captures-'));
+ console.log(output);
+ const failures=[];
+ for(const [width,height] of [[1440,900],[800,1100],[360,800]]){
+  const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  page.on('pageerror',e=>failures.push(e.message));
+  async function capture(name){
+   if(!name.startsWith('Dialog'))await page.evaluate(()=>window.scrollTo(0,0));
+   await page.screenshot({path:join(output,width+'-'+name+'.png'),animations:'disabled',fullPage:!name.startsWith("Dialog")});
+   const over=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+   if(over>0)failures.push({width,name,over});
+  }
+  await page.goto(origin);
+  await capture('Login');
+  await page.getByLabel('Household password').fill(password);
+  await page.getByRole('button',{name:'Sign in'}).click();
+  await page.waitForURL(origin+'/');
+  await page.getByRole('button',{name:'Paté serve',exact:true}).first().waitFor();
+  await page.locator(".food:enabled").first().waitFor();
+  assert.equal(await page.locator('.eyes').evaluate(el=>getComputedStyle(el).animationName),'none');
+  for(const [meal,labels] of Object.entries({'Breakfast':['Paté','Dry Food','Licky'],'Lunch':['Paté','Treats','Licky'],'Dinner':['Paté','Treats','Licky'],'Fourth Meal':['Paté','Dry Food','Licky'],'Bonus':['Dry Food','Treats','Licky']})){
+   const section=page.locator('section').filter({has:page.getByRole('heading',{name:meal,exact:true})});
+   assert.deepEqual(await section.locator('.food').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))),labels.map(l=>l+' serve'));
+   if(meal==='Breakfast')assert.match(await section.innerText(),/1\/8 cup/);
+  }
+  for(const name of ['Feeding','Journal','Care','Settings']){
+   await page.getByRole('button',{name,exact:true}).click();
+   await capture(name);
+   if(name==='Settings'){
+    await page.locator('details').evaluateAll(items=>items.forEach(item=>item.open=true));
+    await capture('Expanded');
+   }
+   if(name==='Feeding'){
+    for(const [label,dialog] of [['Dry Food serve','Dry'],['Treats serve','Treats']]){
+     await page.getByRole('button',{name:label,exact:true}).first().click();
+     await page.getByRole('button',{name:'Cancel',exact:true}).waitFor();
+     await capture('Dialog'+dialog);
+     await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    }
+   }
+  }
+  for(const [name,path] of [['Report','/report'],['Emergency','/report/emergency']]){
+   assert.equal((await page.goto(origin+path)).status(),200);
+   await capture(name);
+  }
+  await page.close();
+ }
+ assert.deepEqual(failures,[]);
+}finally{
+ if(browser)await browser.close();
+ child.kill();
+ await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});
+ await rm(dir,{recursive:true,force:true});
+}

@@ -1,0 +1,28 @@
+# Release qualification, 15 December 2026
+
+Candidate based on 7fae8fc. Use the revision containing this document to identify the tested tree. The release remains on hold.
+
+## Scope and evidence
+
+The prior product discussion establishes a single pixel-art theme, gesture-first entry, real timestamps, four named tabs, five meal sections, Paté, Dry Food, Treats and Licky. The controlling product baseline, interaction principles, serving lifecycle, design refinements and implementation gates supply the remaining constraints. Private likeness and home environments remain deferred. The independent review split the 38 software requirements into 117 checks. The four external and two optional groups are counted separately. At the starting revision 79 software checks had evidence, 13 had gaps and 25 lacked verification. The previous 37/38 parent count obscured these distinctions.
+
+The candidate has 114/117 checks supported by tests or documented inspection, including three inspection checks for artwork and repository scope. This is evidence coverage, not a probability of reliability. Three checks remain open. See acceptance.csv for the individual criteria, implementation, prior finding and current evidence.
+
+## Reproduce
+
+Use the locked dependencies and the commands in .github/workflows/ci.yml. Local execution used Node 24, Playwright 1.56.1 and Chromium 141 with CHROMIUM_PATH. Hosted Node 22 validation is tracked separately. No live household data was used.
+
+* Svelte check clean, 71 Vitest tests in 15 files, production build passed. Production npm audit reported zero findings.
+* smoke.mjs verified authentication, origin checks, ledger validation, profile conflicts, stale versions, CSV and JSON, document protection, reports, migration-related restore behavior, attachment hash, plan identity and session invalidation.
+* browser.mjs verified pointer and keyboard adjustment, repeated offers, treat count corrections, offline restart, synchronization, conflict rejection, retention and reconnect. Tests wait for the persisted server revision before comparing state.
+* household.mjs verified label measurements, product revisions, observation correction, duplicate medication confirmation, review prompts and report output. multiday.test.ts covers delayed records and grazing through the DST transition and restart.
+* visual.mjs checked 30 views at three widths. See visual-review.md. Source inspection of src and static found no required remote endpoints or telemetry. Tracked assets consist of local SVG and Svelte art, a manifest and fallback shell. The repository review found no household databases or uploaded documents. This inspection does not cover third-party supply-chain behavior.
+* Keyboard focus, dismissal and accessible naming tests do not establish spoken output across assistive technologies. Browser viewport simulation cannot establish physical-device acceptance.
+
+## Decisions
+
+A second primary Paté offer has a separate control to preserve ordinary tap reversal. Dry unit defaults to one eighth cup for new profiles. Saved custom units remain unchanged. Planning preferences are separate from the reference and must remain within it. Moisture preference breaks equal-energy ties. The system never infers clinical instructions from intake or observations.
+
+Server validation checks the single pet, whole offers, and immutable nutrition against current or archived versions. Settings revisions prevent stale overwrites. Conflicting offline entries require deliberate review before replay or discard. No automatic merge is attempted.
+
+Retention covers care records with their complete correction chain and associated documents. The feeding event ledger, version history and plan snapshots remain intact for reconciliation. No automatic purge runs. This release does not implement general-purpose erasure of feeding history. The owner must approve backup retention and device trust before live use.

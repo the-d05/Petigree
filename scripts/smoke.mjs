@@ -32,14 +32,17 @@ try{
  assert.equal((await request('/manifest.webmanifest')).status,200);
  const ledger=await (await request('/api/ledger')).json();
  assert.equal(ledger.revision,0);
- const event={eventId:randomUUID(),at:new Date().toISOString(),expected:0,action:{type:'serve',id:randomUUID(),petId:'default',food:{id:'synthetic',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true},meal:'breakfast',offered:1}};
+ const event={eventId:randomUUID(),at:new Date().toISOString(),expected:0,action:{type:'serve',id:randomUUID(),petId:'default',food:{id:'pate-unconfigured',category:'pate',kcalPerServing:null,adequacy:'unknown',verified:false},meal:'breakfast',offered:1}};
  const post=(body,extra={})=>request('/api/ledger',{method:'POST',body:JSON.stringify(body),...extra});
  assert.equal((await post(event,{headers:{origin:'https://invalid.example'}})).status,403);
  const future=await post({...event,at:new Date(Date.now()+600_000).toISOString()});assert.equal(future.status,400);assert.match(await future.text(),/device clock/);
+ for(const fields of [{petId:'other'},{offered:0.5},{offered:Number.MAX_SAFE_INTEGER+1}])
+  assert.equal((await post({...event,action:{...event.action,...fields}})).status,400);
+ assert.equal((await post({...event,action:{...event.action,food:{...event.action.food,kcalPerServing:900}}})).status,409);
  const first=await post(event);assert.equal(first.status,200);assert.equal((await first.json()).revision,1);
  assert.equal((await (await post(event)).json()).revision,1);
  assert.equal((await post({...event,eventId:randomUUID()})).status,409);
- const csv=await request('/api/export/csv');assert.equal(csv.status,200);assert.match(await csv.text(),/synthetic/);
+ const csv=await request('/api/export/csv');assert.equal(csv.status,200);assert.match(await csv.text(),/pate-unconfigured/);
  assert.equal((await fetch(origin+'/api/export/csv')).status,401);
  const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',observation:{foodWaterMl:0,participation:'none'},notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);
  const report=await request('/report');assert.equal(report.status,200);const html=await report.text();assert.match(html,/Synthetic report entry/);assert.match(html,/Estimated food moisture: 0 mL/);assert.match(html,/participation: none/);assert.match(html,/&lt;script&gt;unsafe/);assert(!html.includes('<script>unsafe'));
@@ -67,6 +70,8 @@ try{
  const configured={...originalProfile,mealWindows:{...originalProfile.mealWindows,breakfast:{start:'04:00',end:'07:00'}},target:{min:180,max:210,source:'Synthetic owner reference'},foods:{...originalProfile.foods,pate:{...originalProfile.foods.pate,name:'Synthetic product version',sampleGrams:12,sampleCount:3,servingGrams:4,dailyLimit:5}}};
  const configuredResponse=await updateProfile(configured);assert.equal(configuredResponse.status,200);
  const revised=await configuredResponse.json();assert.equal(revised.mealWindows.breakfast.end,'07:00');assert.equal(revised.foods.pate.servingGrams,4);assert.equal(revised.foods.pate.dailyLimit,5);assert.notEqual(revised.foods.pate.id,originalProfile.foods.pate.id);
+ assert.equal((await updateProfile(originalProfile)).status,409);
+ assert.equal((await post(event)).status,200);
  const profileArchive=await (await request('/api/export')).json();assert(profileArchive.productHistory.some(v=>v.product.id===originalProfile.foods.pate.id));assert(profileArchive.productHistory.some(v=>v.product.id===revised.foods.pate.id));
  const deletion=await request('/api/attachments/'+attachment.id,{method:'DELETE',body:JSON.stringify({reason:'Synthetic retention test'})});assert.equal(deletion.status,204);
  assert.equal((await request('/api/attachments/'+attachment.id)).status,404);
@@ -77,16 +82,31 @@ try{
  const undo=await post({eventId:randomUUID(),at:new Date().toISOString(),expected:1,reverse:event.eventId});
  assert.equal(undo.status,200);assert.equal(Object.keys((await undo.json()).records).length,0);
  const stream=await request('/api/ledger/stream');assert.equal(stream.status,200);const reader=stream.body.getReader();const chunk=await reader.read();assert.match(new TextDecoder().decode(chunk.value),/"revision":2/);await reader.cancel();
+ const preservedUpload=await fetch(origin+'/api/attachments',{method:'POST',headers:{cookie:activeCookie,origin},body:document});
+ assert.equal(preservedUpload.status,200);
+ const preserved=(await preservedUpload.json())[0];
+ const beforeBackup=await (await snapshotRequest()).json();
  const backup=spawn(process.execPath,['scripts/backup.mjs',join(dir,'backup.sqlite')],{env:{...process.env,PETIGREE_DB:db},stdio:'inherit'});
  assert.equal(await new Promise((resolve,reject)=>{backup.once('error',reject);backup.once('exit',resolve);}),0);
- const {DatabaseSync}=await import('node:sqlite');const restored=new DatabaseSync(join(dir,'backup.sqlite'),{readOnly:true});try{assert.equal(restored.prepare('SELECT revision FROM ledger_state').get().revision,2);}finally{restored.close();}
+ const {DatabaseSync}=await import('node:sqlite');const restored=new DatabaseSync(join(dir,'backup.sqlite'),{readOnly:true});try{assert.equal(restored.prepare("SELECT count(*) n FROM settings WHERE key='sessions'").get().n,0);
+ assert.equal(restored.prepare('SELECT revision FROM ledger_state').get().revision,2);}finally{restored.close();}
  const restoreOrigin='http://127.0.0.1:31989';
  const recovery=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31989',ORIGIN:restoreOrigin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'backup.sqlite')},stdio:'inherit'});
  try{
-  let recovered=false;
-  for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:activeCookie},signal:AbortSignal.timeout(1000)});if(response.ok){assert.equal((await response.json()).revision,2);recovered=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+  let recovered=false,restoreCookie;
+  for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:activeCookie},signal:AbortSignal.timeout(1000)});if(response.status===401){
+   const login=await fetch(restoreOrigin+'/api/session/login',{method:'POST',headers:{origin:restoreOrigin,authorization}});
+   assert.equal(login.status,204);restoreCookie=login.headers.get('set-cookie').split(';')[0];
+   const restoredLedger=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:restoreCookie}});
+   assert.equal((await restoredLedger.json()).revision,2);recovered=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
   assert(recovered,'Restored service failed to start with expected revision');
-  const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{cookie:activeCookie}});assert.equal((await restoredCare.json())[0].id,correction.id);
+  const recoveredFile=await fetch(restoreOrigin+'/api/attachments/'+preserved.id,{headers:{cookie:restoreCookie}});
+  assert.equal(recoveredFile.status,200);
+  const {createHash}=await import('node:crypto');
+  assert.equal(createHash('sha256').update(Buffer.from(await recoveredFile.arrayBuffer())).digest('hex'),preserved.sha256);
+  const recoveredPlan=await fetch(restoreOrigin+'/api/plan',{method:'POST',headers:{cookie:restoreCookie,origin:restoreOrigin}});
+  assert.equal((await recoveredPlan.json()).id,beforeBackup.id);
+  const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{cookie:restoreCookie}});assert.equal((await restoredCare.json())[0].id,correction.id);
  }finally{recovery.kill();await new Promise(r=>{if(recovery.exitCode!==null||recovery.signalCode!==null)r();else recovery.once('exit',r);});}
  for(let i=0;i<8;i++){const denied=await request('/api/session/login',{method:'POST',headers:{authorization:'Basic invalid'}});assert.equal(denied.status,401);}
  const throttled=await request('/api/session/login',{method:'POST',headers:{authorization}});assert.equal(throttled.status,429);assert.equal(throttled.headers.get('retry-after'),'60');

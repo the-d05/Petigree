@@ -1,0 +1,60 @@
+import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {database} from './db';
+import {careAudit} from './care';
+import {attachmentArchive,attachmentDeletionAudit} from './attachments';
+
+const key=randomBytes(32);
+export type Removal={deletedAt:string;ids:string[];attachments:number};
+export const removals=()=>database().setting<Removal[]>('care-removals',[]);
+export const policy=()=>database().setting<{days:number|null}>('care-policy',{days:null});
+
+function selection(id:string|undefined,stamp:number,session:string){
+ const {days}=policy();
+ const cutoff=!id&&days!==null?new Date(stamp-days*86400000).toISOString():null;
+ const care=careAudit(),files=attachmentArchive();
+ const byId=new Map(care.map(r=>[r.id,r]));
+ const superseded=new Set(care.map(r=>r.supersedes));
+ const active=care.filter(r=>!superseded.has(r.id));
+ const ids=new Set<string>();
+ const titles:string[]=[];
+ for(const r of active){
+  if(id?r.id!==id:!cutoff||r.dueAt!==null)continue;
+  const chain=[r];
+  while(chain.at(-1)!.supersedes){
+   const parent=byId.get(chain.at(-1)!.supersedes!);
+   if(!parent||chain.length>=care.length)throw Error('Invalid correction history');
+   chain.push(parent);
+  }
+  if(cutoff&&!chain.every(item=>Date.parse(item.at)<Date.parse(cutoff)))continue;
+  titles.push(r.title);
+  for(const item of chain)ids.add(item.id);
+ }
+ const linked=files.filter(f=>ids.has(f.careId));
+ // Bind confirmation to the exact preview and authenticated session. Restarts invalidate it.
+ const tag=createHmac('sha256',key).update(JSON.stringify([
+  stamp,session,id,days,care,files.map(({data,...metadata})=>metadata)
+ ])).digest('hex');
+ return {care,files,ids,linked,preview:{token:stamp+'.'+tag,cutoff,records:ids.size,attachments:linked.length,titles}};
+}
+
+export function preview(id:string|undefined,session:string){
+ return selection(id,Date.now(),session).preview;
+}
+
+export function removeCare(id:string|undefined,token:string,session:string){
+ if(!/^\d{13}\.[a-f0-9]{64}$/.test(token))return false;
+ const stamp=Number(token.split('.')[0]),now=Date.now();
+ if(stamp>now||now-stamp>300000)return false;
+ const db=database();
+ return db.transaction(()=>{
+  const {ids,care,files,linked,preview}=selection(id,stamp,session);
+  if(!ids.size||!timingSafeEqual(Buffer.from(token),Buffer.from(preview.token)))return false;
+  const deletedAt=new Date(now).toISOString();
+  db.setSetting('care',care.filter(r=>!ids.has(r.id)));
+  db.setSetting('attachments',files.filter(f=>!ids.has(f.careId)));
+  db.setSetting('attachment-deletions',[...attachmentDeletionAudit(),
+   ...linked.map(f=>({id:f.id,deletedAt,reason:'Care record removal'}))]);
+  db.setSetting('care-removals',[...removals(),{ids:[...ids],deletedAt,attachments:linked.length}]);
+  return true;
+ });
+}

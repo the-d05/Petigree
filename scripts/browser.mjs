@@ -1,3 +1,5 @@
+import {testReconnect} from './reconnect-browser.mjs';
+import {testRetention} from './retention-browser.mjs';
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -90,7 +92,7 @@ try{
   await fourth.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
   const mirrored=page.locator('section').filter({has:page.getByRole('heading',{name:'Fourth Meal',exact:true})});
   await mirrored.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
-  const stale=await context.request.post(origin+'/api/ledger',{headers:{origin},data:{eventId:randomUUID(),expected:synced.revision,at:new Date().toISOString(),action:{type:'serve',id:randomUUID(),petId:'default',meal:'bonus',food:{id:'synthetic',category:'lickable',kcalPerServing:null,adequacy:'unknown',verified:false},offered:1}}});
+  const stale=await context.request.post(origin+'/api/ledger',{headers:{origin},data:{eventId:randomUUID(),expected:synced.revision,at:new Date().toISOString(),action:{type:'serve',id:randomUUID(),petId:'default',meal:'bonus',food:{id:'lickable-unconfigured',category:'lickable',kcalPerServing:null,adequacy:'unknown',verified:false},offered:1}}});
   assert.equal(stale.status(),409);
   const button=fourth.getByRole('button',{name:'Paté served; hold to adjust',exact:true});
   await button.scrollIntoViewIfNeeded();const box=await button.boundingBox();assert(box);
@@ -131,6 +133,13 @@ try{
   assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,dragged.revision);
   page.once('dialog',dialog=>dialog.accept());
   await previous.press('Enter');
+  const slider=page.getByRole('slider',{name:'Accessible portion adjustment'});
+  assert(await slider.evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Escape');
+  await slider.waitFor({state:'detached'});
+  assert(await previous.evaluate(el=>el===document.activeElement));
+  page.once('dialog',dialog=>dialog.accept());
+  await previous.press('Enter');
   await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('6');
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first().waitFor();
   const corrected=page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first();
@@ -144,6 +153,45 @@ try{
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]25/}).first().waitFor({timeout:3000});
   assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,dragged.revision+2);
  }finally{await other.close();}
+ await page.getByRole('button',{name:'Feeding',exact:true}).click();
+ await lunch.getByRole('button',{name:'Treats serve',exact:true}).click();
+ await page.getByRole('spinbutton',{name:'Pieces (whole count)'}).fill('57');
+ await page.getByRole('button',{name:'Record',exact:true}).click();
+ await page.getByRole('button',{name:'Journal',exact:true}).click();
+ const treats=page.getByRole('button',{name:/Treats.*57 \/ 57/}).first();
+ await treats.hover();
+ const pos=await treats.boundingBox();
+ await page.mouse.down();
+ await page.getByRole('spinbutton',{name:'Observed pieces'}).waitFor({timeout:3000});
+ await page.mouse.move(pos.x+pos.width/2,pos.y+pos.height/2+26);
+ await page.mouse.up();
+ await page.getByRole('button',{name:/Treats.*55 \/ 57/}).first().waitFor({timeout:3000});
+ await page.getByRole('button',{name:'Feeding',exact:true}).click();
+ const readLedger=async()=>await (await context.request.get(origin+'/api/ledger')).json();
+ async function waitForRevision(revision){
+  for(let attempt=0;attempt<50;attempt++){
+   const state=await readLedger();
+   if(state.revision>revision){assert.equal(state.revision,revision+1);return state;}
+   await page.waitForTimeout(100);
+  }
+  throw Error('No ledger write following revision '+revision+' '+(await page.locator('main').innerText()).slice(0,230));
+ }
+ const beforeExtra=await readLedger();
+ const lastChange=beforeExtra.events.at(-1).changes[0];
+ assert.equal(lastChange.before.consumed,57);
+ assert.equal(lastChange.after.consumed,55);
+ assert.equal(lastChange.after.observedAt,beforeExtra.events.at(-1).at);
+ const startExtra=Date.now();
+ await breakfast.getByRole('button',{name:'Add another Paté'}).click();
+ const extra=await waitForRevision(beforeExtra.revision);
+ const created=Object.values(extra.records).filter(r=>!beforeExtra.records[r.id]);
+ assert.equal(created.length,1);
+ assert(Date.parse(created[0].servedAt)>=startExtra&&Date.parse(created[0].servedAt)<=Date.now());
+ assert(Object.keys(beforeExtra.records).every(id=>extra.records[id]));
+ await breakfast.getByRole('button',{name:'Paté served; hold to adjust'}).click();
+ assert.deepEqual((await waitForRevision(extra.revision)).records,beforeExtra.records);
+ await testRetention(page);
+ await testReconnect(page);
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{
