@@ -1,0 +1,21 @@
+import {randomUUID,createHash} from 'node:crypto';
+import {database} from './db';
+import {careAudit} from './care';
+type Attachment={id:string;careId:string;name:string;mime:string;size:number;sha256:string;data:string;receivedAt:string};
+function all(){return database().setting<Attachment[]>('attachments',[]);}
+export function attachmentList(){return all().map(({data,...metadata})=>metadata);}
+export function attachmentArchive(){return all();}
+export function attachment(id:string){return all().find(a=>a.id===id);}
+export async function addAttachment(careId:string,file:File){
+ if(!careAudit().some(r=>r.id===careId))throw Error('Unknown care record');
+ if(file.size<1||file.size>5*1024*1024)throw Error('File must be at most 5 MiB');
+ const bytes=Buffer.from(await file.arrayBuffer());
+ const mime=bytes.subarray(0,5).toString()==='%PDF-'?'application/pdf':bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes.subarray(0,3).equals(Buffer.from([255,216,255]))?'image/jpeg':null;
+ if(!mime)throw Error('Only PDF, PNG and JPEG files are accepted');
+ const entries=all();
+ if(entries.reduce((n,a)=>n+a.size,0)+bytes.length>50*1024*1024)throw Error('Attachment storage limit exceeded');
+ const name=file.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,180)||'attachment';
+ const record={id:randomUUID(),careId,name,mime,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),data:bytes.toString('base64'),receivedAt:new Date().toISOString()};
+ database().setSetting('attachments',[...entries,record]);
+ return attachmentList();
+}
