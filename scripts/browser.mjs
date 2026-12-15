@@ -28,7 +28,7 @@ try{
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  const lunch=page.locator('section').filter({has:page.getByRole('heading',{name:'Lunch',exact:true})});
  await lunch.getByRole('button',{name:'Treats serve',exact:true}).click();
- await page.getByRole('spinbutton',{name:'Pieces (1–50)'}).fill('7');
+ await page.getByRole('spinbutton',{name:'Pieces (whole count)'}).fill('57');
  await page.getByRole('button',{name:'Record',exact:true}).click();
  await lunch.getByRole('button',{name:'Treats served; hold to adjust',exact:true}).waitFor();
  await page.getByRole('button',{name:'Settings',exact:true}).click();
@@ -36,9 +36,9 @@ try{
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  assert.equal((await page.getByRole('heading',{level:1}).innerText()).replace(/\s+/g,' ').trim(),'Petigree My pet');
  await page.getByRole('button',{name:'Journal',exact:true}).click();
- await page.getByRole('button',{name:/Treats.*7 \/ 7/}).waitFor();
+ await page.getByRole('button',{name:/Treats.*57 \/ 57/}).waitFor();
  await page.getByRole('button',{name:'Reverse latest change'}).click();
- await page.getByRole('button',{name:/Treats.*7 \/ 7/}).waitFor({state:'detached'});
+ await page.getByRole('button',{name:/Treats.*57 \/ 57/}).waitFor({state:'detached'});
  await page.reload();
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  await page.getByRole('button',{name:/Paté.*0.5/}).waitFor();
