@@ -1,5 +1,7 @@
 <script lang="ts">
  import {onMount} from 'svelte';
+ import {enqueue,pending,deliver,removePending,SyncConflict,type Pending} from '$lib/client/outbox';
+ import {adjustRing,snapRing} from '$lib/domain/radial';
  import {emptyLedger,foodLabels,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
  import {localDay} from '$lib/domain/calendar';
@@ -7,6 +9,8 @@
  let tab=$state('Feeding');
  let error=$state('');
  let busy=$state(false);
+ let queued=$state(0), blocked=$state(false);
+ let previousAngle:number|null=null, ringPosition=0;
  let day=$state('');
  let zone=$state('America/New_York');
  let petName=$state('My pet');
@@ -32,12 +36,23 @@
  async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;care=await c.json();await refresh();}catch(e){error=String(e);}}
  async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:petName,zone,foods})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();}catch(e){error=String(e);}}
  async function addCare(){try{const entry={id:crypto.randomUUID(),kind:careKind,at:new Date().toISOString(),title:careTitle,notes:careNotes,dueAt:careDue?new Date(careDue).toISOString():null,...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};const res=await fetch('/api/care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(entry)});if(!res.ok)throw Error('Invalid care entry');care=await res.json();careTitle='';careNotes='';careValue='';careDue='';}catch(e){error=String(e);}}
- onMount(()=>{void loadSettings();const t=setInterval(()=>{if(!busy&&!held)void refresh();},5000);return()=>{clearInterval(t);clearTimeout(timer);};});
+ async function flush(){
+ if(busy||held)return;
+ busy=true;
+ try{const requests=await pending();queued=requests.length;blocked=false;
+ for(const request of requests){ledger=await deliver(request);queued--;}
+ await refresh();
+ }catch(e){blocked=e instanceof SyncConflict;error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
+ finally{busy=false;}
+ }
+ async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0])await removePending(requests[0].eventId);blocked=false;await flush();}
+ onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);return()=>{clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
-  if(busy)return;busy=true;error='';
-  const request={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
-  try{const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(request)});const body=await res.json();if(!res.ok)throw Error(body.error||'Request failed');ledger=body;}
-  catch(e){error=String(e);await refresh();}finally{busy=false;}
+  if(busy||queued||blocked)return;busy=true;error='';
+  const request:Pending={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
+  try{await enqueue(request);queued=1;ledger=await deliver(request);queued=0;}
+  catch(e){blocked=e instanceof SyncConflict;error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
+  finally{busy=false;}
  }
  function existing(meal:Meal,category:Category){return today.filter(r=>r.meal===meal&&r.food.category===category).at(-1);}
  function tap(meal:Meal,category:Category){
@@ -48,7 +63,7 @@
  }
  function down(e:PointerEvent,r:FoodRecord|undefined){
   suppress=false;if(!r||busy||e.button!==0)return;
-  startX=e.clientX;startY=e.clientY;selected=false;
+  startX=e.clientX;startY=e.clientY;selected=false;previousAngle=null;
   const target=e.currentTarget as HTMLElement;
   timer=setTimeout(()=>{suppress=true;held=r;fraction=r.consumed===null?8:Math.round(8*r.consumed/r.offered);target.setPointerCapture(e.pointerId);},400);
  }
@@ -58,8 +73,8 @@
   const b=dial.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;
   if(Math.hypot(x,y)<25)return;
   const angle=(Math.atan2(x,-y)+2*Math.PI)%(2*Math.PI);
-  const candidate=Math.round(angle/(2*Math.PI)*8);
-  fraction=candidate===0&&fraction>=6?8:candidate;selected=true;
+  if(previousAngle===null){ringPosition=angle/(2*Math.PI)*8;if(ringPosition<.5&&fraction>=6)ringPosition=8;}else{ringPosition=adjustRing(ringPosition,previousAngle,angle);}
+  previousAngle=angle;fraction=snapRing(ringPosition);selected=true;
  }
  function up(){clearTimeout(timer);if(held){const r=held;held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:r.food.category==='chase'?Math.round(fraction*r.offered/8):fraction*r.offered/8});}}
  function cancel(){clearTimeout(timer);held=null;suppress=true;}
@@ -69,13 +84,14 @@
 <main>
  <header><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if error}<p role="alert">{error}</p>{/if}
+ {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard conflicting pending entry</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
  {#each meals as meal}
  <section><h2>{names[meal]}</h2><div class="foods">
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
- <button class:ghost={!r} class="food" disabled={busy} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
+ <button class:ghost={!r} class="food" disabled={busy||queued>0} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite">{glyph[category]}</span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':'Planned'}</small>
  </button>
  {/each}
