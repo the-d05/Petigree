@@ -24,7 +24,6 @@ try{
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  await page.getByRole('button',{name:/Paté.*unknown/}).click();
  await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('4');
- await page.getByRole('slider',{name:'Accessible portion adjustment'}).dispatchEvent('change');
  await page.getByRole('button',{name:/Paté.*0.5/}).waitFor();
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  const lunch=page.locator('section').filter({has:page.getByRole('heading',{name:'Lunch',exact:true})});
