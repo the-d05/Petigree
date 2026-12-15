@@ -8,12 +8,17 @@
  let error=$state('');
  let busy=$state(false);
  let day=$state('');
- const zone='America/New_York';
+ let zone=$state('America/New_York');
+ let petName=$state('My pet');
+ type Product=FoodVersion & {name:string;source:string;servingUnit:string};
+ type Care={id:string;kind:string;at:string;title:string;notes:string;weightKg?:number;bcs?:number;dueAt:string|null};
+ let care=$state<Care[]>([]);
+ let careKind=$state('grooming'),careTitle=$state(''),careNotes=$state(''),careValue=$state(''),careDue=$state('');
  const meals:Meal[]=['breakfast','lunch','dinner','fourth','bonus'];
  const names:Record<Meal,string>={breakfast:'Breakfast',lunch:'Lunch',dinner:'Dinner',fourth:'Fourth Meal',bonus:'Bonus'};
  const categories:Category[]=['pate','dry','chase','lickable'];
  const glyph:Record<Category,string>={pate:'▤',dry:'◒',chase:'✦',lickable:'▯'};
- let foods:Record<Category,FoodVersion>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false}])) as Record<Category,FoodVersion>);
+ let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':'serving'}])) as Record<Category,Product>);
  let records=$derived(Object.values(ledger.records));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
@@ -24,7 +29,10 @@
  let dial:HTMLElement;
  let selected=$state(false);
  async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=ledger.revision)ledger=next;day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
- onMount(()=>{void refresh();const t=setInterval(()=>{if(!busy&&!held)void refresh();},5000);return()=>{clearInterval(t);clearTimeout(timer);};});
+ async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;care=await c.json();await refresh();}catch(e){error=String(e);}}
+ async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:petName,zone,foods})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();}catch(e){error=String(e);}}
+ async function addCare(){try{const entry={id:crypto.randomUUID(),kind:careKind,at:new Date().toISOString(),title:careTitle,notes:careNotes,dueAt:careDue?new Date(careDue).toISOString():null,...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};const res=await fetch('/api/care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(entry)});if(!res.ok)throw Error('Invalid care entry');care=await res.json();careTitle='';careNotes='';careValue='';careDue='';}catch(e){error=String(e);}}
+ onMount(()=>{void loadSettings();const t=setInterval(()=>{if(!busy&&!held)void refresh();},5000);return()=>{clearInterval(t);clearTimeout(timer);};});
  async function mutate(action?:Action,reverse?:string){
   if(busy)return;busy=true;error='';
   const request={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
@@ -36,7 +44,7 @@
   if(suppress){suppress=false;return;}
   const r=existing(meal,category);
   if(r&&meal!=='bonus'&&category!=='chase'){const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
-  void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{...foods[category]},meal,offered:1,...(category==='dry'?{dryMode:'top-up' as const}:{})});
+  void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1,...(category==='dry'?{dryMode:'top-up' as const}:{})});
  }
  function down(e:PointerEvent,r:FoodRecord|undefined){
   suppress=false;if(!r||busy||e.button!==0)return;
@@ -59,7 +67,7 @@
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
 <main>
- <header><h1>Petigree</h1><span>{day}</span></header>
+ <header><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if error}<p role="alert">{error}</p>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
@@ -78,8 +86,10 @@
  {/each}
  {:else if tab==='Journal'}
  <section><h2>Feeding history</h2>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onclick={()=>keyboardAdjust(r)}>{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
- {:else if tab==='Care'}<section><h2>Care</h2><p>Care records are not implemented yet.</p></section>
- {:else}<section><h2>Settings</h2><p>Product configuration is not implemented yet. Unknown nutritional values are not used for recommendations.</p></section>{/if}
+ {:else if tab==='Care'}
+ <section><h2>Care history</h2>{#each [...care].sort((a,b)=>b.at.localeCompare(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString()} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
+ <section><h2>Record care</h2><form onsubmit={e=>{e.preventDefault();void addCare();}}><label>Type<select bind:value={careKind}>{#each ['grooming','weight','bcs','medication','vaccination','vet','observation'] as kind}<option value={kind}>{kind}</option>{/each}</select></label><label>Title<input required bind:value={careTitle}/></label>{#if careKind==='weight'||careKind==='bcs'}<label>{careKind==='weight'?'Weight (kg)':'Body condition (1–9)'}<input required inputmode="decimal" bind:value={careValue}/></label>{/if}<label>Notes<textarea bind:value={careNotes}></textarea></label><label>Next due (optional)<input type="datetime-local" bind:value={careDue}/></label><button type="submit">Record</button></form></section>
+ {:else}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={petName}/></label><label>Timezone<input required bind:value={zone}/></label>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={foods[category].name}/></label><label>Serving unit<input required bind:value={foods[category].servingUnit}/></label><label>Energy per unit (kcal)<input type="number" min="0" step="any" value={foods[category].kcalPerServing??''} oninput={e=>{foods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);foods[category].verified=false;}}/></label><label>Adequacy<select bind:value={foods[category].adequacy}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={foods[category].source}/></label><label><input type="checkbox" bind:checked={foods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a></p></section>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button class:active={tab===name} onclick={()=>tab=name}>{name}</button>{/each}</nav>
 </main>
 {#if held}
@@ -90,4 +100,5 @@
 {/if}
 <style>
  :global(body){margin:0;background:#202934;color:#e8d8bb;font-family:system-ui,sans-serif}main{max-width:720px;margin:auto;padding:16px 16px 90px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:1.8rem}h2{font-size:1.1rem;margin:0 0 10px}section{background:#2d3945;border-radius:12px;margin:10px 0;padding:14px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.summary p{grid-column:1/-1;margin:0}strong,small{display:block}strong{font-size:1.6rem}.foods{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:inherit;background:#384755;border:1px solid #526370;border-radius:10px;padding:12px;min-height:48px;cursor:pointer}.food{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:pan-y;user-select:none}.sprite{font-size:2.4rem;color:#c7aa80}.ghost .sprite{opacity:.3}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;background:#202934;padding:12px}nav button.active{background:#536b60}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0008;pointer-events:none}.dial{background:#283643;border-radius:24px;padding:16px;width:220px;pointer-events:auto}.dial svg{width:100%}.dial input{width:100%}
+form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font:inherit;padding:8px;border-radius:6px;border:1px solid #71818d;background:#202934;color:inherit}fieldset{display:grid;gap:8px;border:1px solid #71818d;border-radius:8px}a{color:#b4d4eb}
 </style>
