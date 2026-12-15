@@ -22,7 +22,7 @@ jobs:
       - name: Generate audit and isolated major remediation candidate
         run: node scripts/dependency-review.mjs "$RUNNER_TEMP/petigree-dependency-review" --allow-major
       - name: Verify candidate clean install
-        run: npm ci --no-audit --no-fund
+        run: npm ci --strict-peer-deps --engine-strict --no-audit --no-fund
       - run: npm run check
       - run: npm test
       - run: npm run build
@@ -31,6 +31,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/browser.mjs
       - run: node scripts/household.mjs
+      - run: node scripts/midnight.mjs
       - run: node scripts/visual.mjs
       - name: Require zero unresolved advisories in the proposed full graph
         run: npm audit --json

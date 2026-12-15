@@ -1,10 +1,10 @@
-import {observationLines} from '$lib/domain/observation';
-import {getProfile} from '$lib/server/profile';
-import {careRecords} from '$lib/server/care';
-import {database} from '$lib/server/db';
-import {dailyHistory,summarizePeriods,describePeriod} from '$lib/domain/history';
-import {validMarks} from '$lib/server/completeness';
-import {localDay} from '$lib/domain/calendar';
+import {observationLines} from '#lib/domain/observation';
+import {getProfile} from '#lib/server/profile';
+import {careRecords} from '#lib/server/care';
+import {database} from '#lib/server/db';
+import {dailyHistory,summarizePeriods,describePeriod} from '#lib/domain/history';
+import {validMarks} from '#lib/server/completeness';
+import {localDay} from '#lib/domain/calendar';
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export const GET=()=>{
  const profile=getProfile(),now=new Date().toISOString(),ledger=database().read();

@@ -1,4 +1,4 @@
-import {attachment,deleteAttachment} from '$lib/server/attachments';
+import {attachment,deleteAttachment} from '#lib/server/attachments';
 import type {RequestHandler} from './$types';
 export const GET:RequestHandler=({params})=>{
  const a=attachment(params.id);

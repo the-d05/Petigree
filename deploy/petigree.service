@@ -13,7 +13,7 @@ Environment=BODY_SIZE_LIMIT=6M
 Environment=PETIGREE_DB=/var/lib/petigree/petigree.sqlite
 StateDirectory=petigree
 UMask=0077
-ExecStart=/usr/bin/node /opt/petigree/build/index.js
+ExecStart=/usr/bin/node /opt/petigree/server.mjs
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true

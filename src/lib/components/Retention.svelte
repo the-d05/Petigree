@@ -1,7 +1,7 @@
 <script lang="ts">
  import {onMount} from 'svelte';
  type Item={id:string;at:string;title:string;kind:string;dueAt:string|null};
- type Preview={token:string;records:number;attachments:number;titles:string[];cutoff:string|null};
+ type Preview={token:string;records:number;attachments:number;entries:{title:string;kind:string;at:string;reminder:boolean}[];documents:string[];cutoff:string|null};
  let {zone,afterDelete}:{zone:string;afterDelete:()=>void}=$props();
  let items=$state<Item[]>([]);
  let saved=$state<number|null>(null),revision=0;
@@ -19,7 +19,7 @@
   if(busy)return;
   busy=true;
   let deleted=false;
-  const body=method==='PUT'?{days:days??null,revision}:{...(id?{id}:{}),...(method==='DELETE'?{token:preview?.token,confirm:true}:{})};
+  const body=method==='PUT'?{days:days??null,revision}:{revision,...(id?{id}:{}),...(method==='DELETE'?{token:preview?.token,confirm:true}:{})};
   if(method==='DELETE'&&(!preview||!confirmed||!preview.records)){busy=false;return;}
   reset();
   try{
@@ -75,7 +75,10 @@
   <div class="warning" role="group" aria-label="Review care record deletion">
    {#if preview.cutoff}<p>Before {new Date(preview.cutoff).toLocaleString(undefined,{timeZone:zone})} ({zone})</p>{/if}
    <p role="status">{preview.records} {preview.records===1?'record':'records'} including correction history. {preview.attachments} linked {preview.attachments===1?'file':'files'}.</p>
-   <ul>{#each preview.titles as title}<li>{title}</li>{/each}</ul>
+   <ul>{#each preview.entries as entry}
+    <li>{entry.title} · {entry.kind} · {new Date(entry.at).toLocaleString(undefined,{timeZone:zone})}{entry.reminder?' · Includes reminder':''}</li>
+   {/each}
+   {#each preview.documents as file}<li>Document · {file}</li>{/each}</ul>
    <p>Deletion removes these care records, their reminders and linked files. Feeding history, previous exports and backups stay unchanged. Restoring a backup may restore deleted records.</p>
    <label><input type="checkbox" bind:checked={confirmed}/> I understand this deletion cannot be undone in the app.</label>
    <button onclick={reset}>Cancel deletion</button>

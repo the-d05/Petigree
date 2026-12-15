@@ -11,6 +11,7 @@ export interface PlanInput {
   day: string;
   treatLimit: number;
   served?: readonly Serving[];
+  carryover?: readonly Serving[];
   elapsedMeals?: readonly Meal[];
 }
 export interface PlanResult { items: PlanItem[]; kcal:number|null; supplementalFraction:number|null; reasons:string[]; feasible:boolean }
@@ -31,11 +32,12 @@ export function plan(input:PlanInput):PlanResult {
   const complete=recent.every(h=>h?.completeLog&&h.reliable&&Number.isFinite(h.kcal)&&h.kcal>0&&Number.isFinite(h.supplemental)&&h.supplemental>=0&&h.supplemental<=h.kcal);
   const historyRatio=complete?recent.reduce((s,h)=>s+h!.supplemental,0)/recent.reduce((s,h)=>s+h!.kcal,0):null;
   const treatLimit=Math.min(50,Math.max(0,Math.floor(Number.isFinite(input.treatLimit)?input.treatLimit:0)));
-  if(served.some(r=>!r.food.verified||r.food.kcalPerServing===null||!Number.isFinite(r.food.kcalPerServing)||r.food.kcalPerServing<0||r.food.adequacy==='unknown'||!Number.isFinite(r.offered)||!Number.isFinite(r.discarded)||r.offered<0||r.discarded<0||r.discarded>r.offered)){
+  const reservedFoods=[...served,...(input.carryover??[])];
+  if(reservedFoods.some(r=>!r.food.verified||r.food.kcalPerServing===null||!Number.isFinite(r.food.kcalPerServing)||r.food.kcalPerServing<0||r.food.adequacy==='unknown'||!Number.isFinite(r.offered)||!Number.isFinite(r.discarded)||r.offered<0||r.discarded<0||r.discarded>r.offered)){
     return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Remaining-day calculation unavailable: previously served food has unverified nutritional data.']};
   }
-  const reserved=served.reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
-  const reservedSupplemental=served.filter(r=>r.food.adequacy==='supplemental').reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
+  const reserved=reservedFoods.reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
+  const reservedSupplemental=reservedFoods.filter(r=>r.food.adequacy==='supplemental').reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
   // Reserve all offers across product revisions, including Bonus. Discards do not renew limits.
   const categories=Object.keys(foods) as Category[];
   const capacity=(category:Category)=>{
@@ -91,6 +93,7 @@ export function plan(input:PlanInput):PlanResult {
   if(preferred!==undefined)best.reasons.push('Preferred daily energy: '+preferred+' kcal within the unchanged reference range.');
   if(moisture)best.reasons.push('At equal energy, favors '+(moisture==='pate'?'Paté':'Licky')+' for food moisture by household preference. No water intake inferred.');
   if(prior.length)best.reasons.push('Prefers fewer changes to the previous plan among compatible options.');
+  if(input.carryover?.length)best.reasons.push('Includes remaining dry food from earlier days as available energy. It does not count as a new serving or observed intake today.');
   if(served.length)best.reasons.push('Previously offered food less documented discards is reserved conservatively; suggestions omit already served meal/category pairs.');
   best.reasons.push('Preserves remaining primary meals and enrichment opportunities; elapsed meals are not reassigned.');
   if(historyRatio!==null&&historyRatio>.1)best.reasons.push('Reliable recent supplemental intake exceeds the configured 10% guideline; prioritizes composition without increasing energy to dilute supplemental intake.');

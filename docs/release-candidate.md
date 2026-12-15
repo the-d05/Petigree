@@ -1,3 +1,11 @@
+# RC2, local qualification on December 15, 2026
+
+Use the exact revision containing this entry. Base db34a25. Production approval withheld. See [the matrix](acceptance.csv) and [open gates](completion-backlog.md). The RC1 results below are historical.
+
+The independent review found that prior domain-only evidence missed cross-day UI state and finalized wet reconciliation. The updated matrix has 127 supported software checks out of 130, four open external acceptance groups, and two optional groups. The three unverified items are spoken assistive output, operating-system installation and hosted CI on this exact revision.
+
+On Node 22.24.0, strict installation, Svelte diagnostics, service-worker type checking, 76 tests across 15 suites, production build, six integration scripts and full npm audit passed locally. The browser used Playwright 1.56.1 and Chromium 141. These runs used isolated temporary databases and synthetic records. No deployment was performed.
+
 # Petigree release candidate RC1
 Date: 2026-12-15.
 Application SHA: `c0e1dfd73d1d2b888daf2b2eba13a9d6297d9e03`

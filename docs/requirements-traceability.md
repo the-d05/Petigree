@@ -39,7 +39,7 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 | A06 | Session authentication, CSRF, private scope | V | Run 105 synthetic HTTPS, security headers, revoked stream, authorization and body limit pass |
 | A07 | Structured operational logging without private payloads | V | hooks.server.ts and smoke.mjs verify structured response logs with fixed fields and no credentials, paths or record contents (local batch B1) |
 | A08 | Backup restore, migration and upgrade safety | V | store.test.ts verifies populated version zero migration, reversal and audit count. smoke.mjs restores snapshot into fresh process (local batch B1) |
-| A09 | Dependency lock, CI and production audit | V | Exact application candidate c0e1dfd passed hosted run 49628676615 |
+| A09 | Dependency lock, CI and full audit | P | RC2 clean local audit and strict install. Hosted evidence required on candidate SHA |
 | A10 | Generic original artwork and reduced motion | V | CatSprite/FoodSprite; run 92 |
 | A11 | No telemetry, no private data, single-pet scope | V | architecture and repository review |
 | E01 | Real HTTPS and LXC deployment acceptance | E | deployment.md; no deployment authorized |

@@ -17,7 +17,7 @@ it('removes complete chains and files, preserves unrelated reminders and blocks 
  expect(preview(undefined,'device').records).toBe(0);
  db.setSetting('care-policy',{days:30});
  const p=preview(undefined,'device');
- expect(p).toMatchObject({records:2,attachments:1,titles:[b.title]});
+ expect(p).toMatchObject({records:2,attachments:1,entries:[{title:b.title,at:b.at,kind:b.kind,reminder:false}],documents:['visit.pdf']});
  expect(removeCare(undefined,p.token,'device')).toBe(true);
  expect(careAudit()).toEqual([c]);
  expect(careRecords()).toEqual([c]);
@@ -103,4 +103,15 @@ it('rejects changed feeding previews, expired tokens, and second use after reset
  const current=previewFeeding('device');
  expect(removeFeeding(current.token,'device')).toBe(true);
  expect(removeFeeding(current.token,'device')).toBe(false);
+});
+it('rejects delayed corrections and case-variant replays after removal',()=>{
+ const a=entry();addCare(a);
+ const correction={...entry(),supersedes:a.id,correctionReason:'updated'};
+ const first=preview(a.id,'one');
+ addCare(correction);
+ expect(removeCare(a.id,first.token,'one')).toBe(false);
+ expect(removeCare(correction.id,preview(correction.id,'one').token,'one')).toBe(true);
+ expect(()=>addCare({...a,id:a.id.toUpperCase()})).toThrow('previously removed');
+ expect(()=>addCare({...entry(),supersedes:correction.id,correctionReason:'delayed'})).toThrow('no longer active');
+ expect(careAudit()).toEqual([]);
 });

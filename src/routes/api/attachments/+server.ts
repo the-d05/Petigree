@@ -1,5 +1,5 @@
 import {json} from '@sveltejs/kit';
-import {attachmentList,addAttachment} from '$lib/server/attachments';
+import {attachmentList,addAttachment} from '#lib/server/attachments';
 import type {RequestHandler} from './$types';
 export const GET=()=>json(attachmentList());
 export const POST:RequestHandler=async({request})=>{

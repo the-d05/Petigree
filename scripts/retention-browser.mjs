@@ -19,6 +19,7 @@ export async function testRetention(page){
  const policy=await (await request.get(origin+'/api/retention')).json();
  assert.equal((await request.put(origin+'/api/retention',{headers:{origin},data:{days:90,revision:policy.revision-1}})).status(),409);
  assert.equal((await (await request.get(origin+'/api/retention')).json()).days,30);
+ assert.equal((await request.post(origin+'/api/retention',{headers:{origin},data:{revision:policy.revision-1}})).status(),409);
  await button('Preview deletion').click();
  await panel.getByRole('listitem').filter({hasText:entry.title}).waitFor();
  const remove=button('Permanently delete reviewed records');

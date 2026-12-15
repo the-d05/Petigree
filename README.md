@@ -95,13 +95,13 @@ flowchart TD
 | Layer | Approved architecture / current implementation |
 | --- | --- |
 | Frontend | SvelteKit, Svelte 5, TypeScript, responsive portrait-first UI, CSS/SVG sprites and state-driven animation |
-| Runtime | Single Node.js service; current package requires Node 22.13+ |
+| Runtime | Single Node.js service; current package requires Node 22.17+ |
 | Domain | Pure TypeScript reducers, deterministic planner, calendar and nutrition functions |
 | Validation | Zod request/profile/care schemas and domain invariants |
 | Persistence | SQLite with WAL, transactional event log and materialized state; current implementation uses native `node:sqlite`, rather than the originally specified Drizzle migrations |
 | Synchronization | SSE revision invalidation, reconnect/resync and polling fallback |
 | Offline | IndexedDB durable feeding request outbox; current worker caches static assets only, not private HTML/API responses |
-| Security | Local authentication, origin checks, input validation and private runtime storage; current Basic authentication is provisional, revocable secure-cookie sessions remain a release requirement |
+| Security | Local authentication, origin checks, input validation and private runtime storage; revocable sessions, secure cookies over HTTPS, credential checks at sign-in |
 | Deployment | Unprivileged Linux LXC service under systemd, behind HTTPS reverse proxy; no mandatory external service |
 | Verification | Vitest domain/store tests, type checks, production build, HTTP smoke/backup checks and Playwright browser acceptance |
 
@@ -136,16 +136,16 @@ Implementation paths refer to the development branch.
 
 ## Developer setup
 
-On the development branch, with Node.js 22.13 or later:
+On the development branch, with Node.js 22.17 or later:
 
 ```sh
-npm install
+npm ci --strict-peer-deps --engine-strict
 npm run check
 npm test
 npm run build
 ```
 
-Use a reviewed lockfile and `npm ci` once reproducible dependency locking is finalized. Do not run the application against real records until release gates pass. Set a unique private `PETIGREE_PASSWORD`, a private `PETIGREE_DB` path and the correct deployment `ORIGIN`. See the deployment draft for service configuration.
+Start the built service with `npm start` using the repository root and server.mjs. Do not run the application against real records until release gates pass. Set a unique private `PETIGREE_PASSWORD`, a private `PETIGREE_DB` path and the correct deployment `ORIGIN`. See the deployment draft for service configuration.
 
 ## Release gates
 

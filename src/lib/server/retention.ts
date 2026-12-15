@@ -1,6 +1,6 @@
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {database} from './db';
-import type {Ledger} from '$lib/domain/feeding';
+import type {Ledger} from '#lib/domain/feeding';
 import {careAudit} from './care';
 import {attachmentArchive,attachmentDeletionAudit} from './attachments';
 
@@ -18,7 +18,7 @@ function selection(id:string|undefined,stamp:number,session:string){
  const superseded=new Set(care.map(r=>r.supersedes));
  const active=care.filter(r=>!superseded.has(r.id));
  const ids=new Set<string>();
- const titles:string[]=[];
+ const entries:{title:string;kind:string;at:string;reminder:boolean}[]=[];
  for(const r of active){
   if(id?r.id!==id:!cutoff||r.dueAt!==null)continue;
   const chain=[r];
@@ -28,7 +28,7 @@ function selection(id:string|undefined,stamp:number,session:string){
    chain.push(parent);
   }
   if(cutoff&&!chain.every(item=>Date.parse(item.at)<Date.parse(cutoff)))continue;
-  titles.push(r.title);
+  entries.push({title:r.title,kind:r.kind,at:r.at,reminder:r.dueAt!==null});
   for(const item of chain)ids.add(item.id);
  }
  const linked=files.filter(f=>ids.has(f.careId));
@@ -36,7 +36,7 @@ function selection(id:string|undefined,stamp:number,session:string){
  const tag=createHmac('sha256',key).update(JSON.stringify([
   stamp,session,id,days,revision,care,files.map(({data,...metadata})=>metadata)
  ])).digest('hex');
- return {care,files,ids,linked,preview:{token:stamp+'.'+tag,cutoff,records:ids.size,attachments:linked.length,titles}};
+ return {care,files,ids,linked,preview:{token:stamp+'.'+tag,cutoff,records:ids.size,attachments:linked.length,entries,documents:linked.map(f=>f.name)}};
 }
 
 export function preview(id:string|undefined,session:string){

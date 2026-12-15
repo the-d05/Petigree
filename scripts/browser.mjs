@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 const dir=await mkdtemp(join(tmpdir(),'petigree-browser-'));
 const origin='http://127.0.0.1:31988',password=randomUUID();
-const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31988',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'test.sqlite')},stdio:'inherit'});
+const child=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31988',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'test.sqlite')},stdio:'inherit'});
 let browser;
 try{
  let ready=false;

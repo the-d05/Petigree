@@ -1,4 +1,4 @@
-import {database} from '$lib/server/db';
+import {database} from '#lib/server/db';
 const cell=(value:unknown)=>{let s=String(value??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
 export const GET=()=>{
  const rows=[['id','pet_id','food_version','category','meal','served_at','offered','consumed','confidence','discarded','unresolved','observed_at','finalized_at','kcal_per_unit']];

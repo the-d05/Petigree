@@ -1,6 +1,6 @@
 <script lang="ts">
- import {estimateUnit,labelFields,type LabelDetails} from '$lib/domain/calibration';
- import type {FoodVersion} from '$lib/domain/nutrition';
+ import {estimateUnit,labelFields,type LabelDetails} from '#lib/domain/calibration';
+ import type {FoodVersion} from '#lib/domain/nutrition';
  let {food=$bindable()} : {food:FoodVersion & LabelDetails}=$props();
  const fields=Object.keys(labelFields) as (keyof typeof labelFields)[];
  let measured=$derived(food.sampleCount!==undefined||food.sampleGrams!==undefined);

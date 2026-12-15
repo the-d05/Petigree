@@ -1,11 +1,9 @@
-# Prioritized release backlog
-Application candidate c0e1dfd73d1d2b888daf2b2eba13a9d6297d9e03 passed hosted run 49628676615. All C06 controls verified in synthetic regressions. See release-candidate.md and acceptance.csv.
+# RC2 release backlog
 
-1. Dependency remediation: minor candidate reduced seven findings to six but is not promoted. Major experiment run 49630220588 failed peer resolution. Next isolated attempt aligns the documented TypeScript 6 and framework API peers, Node floor and Vite/plugin pins with fresh strict lock resolution. Review full advisory report, candidate graph and all regressions before promotion.
-2. Re-run synthetic HTTPS after early rejection fixture repair (run 106 ECONNRESET). Do not waive the mandatory TLS gate; verify actual proxy upload limits at E01.
-3. F03.07/E02: actual screen-reader announcements, keyboard and portrait tablet gestures; check long Settings navigation.
-4. A05.04/E01: authorized isolated HTTPS installation with actual OS PWA launch, offline restart, service restart, proxy headers and upload limit.
-5. E03: actual food labels, calibration, appropriate clinical reference.
-6. E04: approve backup lifespan and trusted devices, isolated recovery and deletion reconciliation.
+1. A09.03. Require successful hosted CI on the exact published commit, including the TLS and audit steps. Check the independent dependency workflow if triggered. Do not credit RC1 runs.
+2. F03.07 and E02. Verify spoken names, eighth values, busy state, cancellation and focus restoration with assistive technology on the household tablet. Include long-history navigation, scrolling, one-handed gestures and retention confirmation.
+3. A05.04 and E01. Verify actual PWA installation and standalone launch on the target OS, service restart, trusted offline restart, proxy limits, HTTPS and secure cookies in an authorized environment.
+4. E03. Confirm actual food label versions, measured units, planning preferences and reference range with the household.
+5. E04. Approve the backup lifecycle and device trust policy. Rehearse restoration with deletion reconciliation before reconnecting any live device.
 
-No live deployment, merge, data deletion or external acceptance is authorized. Reopen any criterion on failure. Documentation-only evidence commit does not change the pinned application candidate.
+CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

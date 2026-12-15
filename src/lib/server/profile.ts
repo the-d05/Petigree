@@ -1,6 +1,6 @@
 import {product} from './product';
 import {z} from 'zod';
-import {defaultWindows,validWindows} from '$lib/domain/meal-windows';
+import {defaultWindows,validWindows} from '#lib/domain/meal-windows';
 import {database} from './db';
 const window=z.object({start:z.string(),end:z.string()}).strict();
 const windows=z.object({breakfast:window,lunch:window,dinner:window,fourth:window}).strict().refine(validWindows,'Meal windows must be ordered and non-overlapping').default(defaultWindows);

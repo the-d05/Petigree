@@ -2,11 +2,12 @@ import {createHash} from 'node:crypto';
 import {database} from './db';
 import {getProfile} from './profile';
 import {validMarks} from './completeness';
-import {localDay} from '$lib/domain/calendar';
-import {dailyHistory} from '$lib/domain/history';
-import {plan,type PlanResult} from '$lib/domain/planner';
-import {elapsedAt} from '$lib/domain/meal-windows';
-import type {Meal} from '$lib/domain/nutrition';
+import {localDay} from '#lib/domain/calendar';
+import {dryCarryover} from '#lib/domain/history';
+import {dailyHistory} from '#lib/domain/history';
+import {plan,type PlanResult} from '#lib/domain/planner';
+import {elapsedAt} from '#lib/domain/meal-windows';
+import type {Meal} from '#lib/domain/nutrition';
 export type PlanSnapshot={preference?:ReturnType<typeof getProfile>['preference'];inputKey?:string;previousId?:string;id:string;day:string;createdAt:string;revision:number;zone:string;elapsedMeals:Meal[];foodVersions:Record<string,string>;target:ReturnType<typeof getProfile>['target'];treatLimit:number;result:PlanResult};
 export function planSnapshots(){return database().setting<PlanSnapshot[]>('plan-snapshots',[]);}
 export function currentPlan(now=new Date()){
@@ -16,8 +17,8 @@ export function currentPlan(now=new Date()){
  const elapsedMeals:Meal[]=elapsedAt(minute,profile.mealWindows);
  const records=Object.values(ledger.records),served=records.filter(r=>localDay(r.servedAt,profile.zone)===day),history=dailyHistory(records,validMarks(),profile.zone,day,7);
  const foodVersions=Object.fromEntries(Object.entries(profile.foods).map(([key,p])=>[key,p.id]));
- const inputs={preference:profile.preference,foods:profile.foods,target:profile.target?.source?profile.target:null,history,day,treatLimit:profile.treatLimit,served,elapsedMeals};
- const inputKey=createHash('sha256').update(JSON.stringify({algorithm:3,zone:profile.zone,revision:ledger.revision,windows:profile.mealWindows,inputs})).digest('hex');
+ const inputs={carryover:dryCarryover(records,profile.zone,day),preference:profile.preference,foods:profile.foods,target:profile.target?.source?profile.target:null,history,day,treatLimit:profile.treatLimit,served,elapsedMeals};
+ const inputKey=createHash('sha256').update(JSON.stringify({algorithm:4,zone:profile.zone,revision:ledger.revision,windows:profile.mealWindows,inputs})).digest('hex');
  const snapshots=planSnapshots(),prior=snapshots.at(-1);if(prior?.inputKey===inputKey)return prior;
  const previous=snapshots.findLast(s=>s.day===day&&s.zone===profile.zone&&s.result.feasible);
  const id=createHash("sha256").update(inputKey+(previous?.id??"")).digest("hex");

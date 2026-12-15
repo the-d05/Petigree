@@ -1,7 +1,7 @@
-import type {Handle} from '@sveltejs/kit';
-import {env} from '$env/dynamic/private';
+import type {Handle} from '@sveltejs/kit/hooks';
+import {env} from 'node:process';
 import {createHash,timingSafeEqual} from 'node:crypto';
-import {createSession,validSession,revokeSession,sessionMaxAge} from '$lib/server/session';
+import {createSession,validSession,revokeSession,sessionMaxAge} from '#lib/server/session';
 // Bounded, process-wide throttle avoids trusting spoofable proxy address headers.
 const failures:number[]=[];
 const interval=60_000,attemptLimit=8;

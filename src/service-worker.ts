@@ -1,8 +1,9 @@
 /// <reference lib="webworker" />
-import {build,files,version} from '$service-worker';
+import {immutable,assets as files} from '$app/manifest';
+import {version} from '$app/env';
 const worker=globalThis as unknown as ServiceWorkerGlobalScope;
 const cacheName='petigree-static-'+version;
-const assets=[...build,...files].filter(path=>!path.endsWith('.map'));
+const assets=[...immutable,...files].map(file=>'/'+file.path).filter(path=>!path.endsWith('.map'));
 worker.addEventListener('install',event=>{event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll([...assets,'/offline-shell'])));});
 worker.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('petigree-static-')&&key!==cacheName)await caches.delete(key);await worker.clients.claim();})());});
 worker.addEventListener('fetch',event=>{

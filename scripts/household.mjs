@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 const dir=await mkdtemp(join(tmpdir(),'petigree-household-'));
 const origin='http://127.0.0.1:32017',password=randomUUID();
-const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'32017',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'test.sqlite')},stdio:'inherit'});
+const child=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'32017',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'test.sqlite')},stdio:'inherit'});
 let browser;
 try{
  let ready=false;
@@ -28,6 +28,7 @@ try{
  const food=page.getByRole('group',{name:'Paté',exact:true});
  async function calibrate(grams){
   await button('Settings').click();
+  await page.locator('summary').filter({hasText:/^Paté ·/}).click();
   await food.locator('summary').click();
   await food.getByLabel('Product name').fill('Synthetic recipe');
   await food.getByLabel('Manufacturer').fill('Fixture lab');

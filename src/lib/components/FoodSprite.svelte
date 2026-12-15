@@ -1,5 +1,5 @@
 <script lang="ts">
- import type {Category} from '$lib/domain/nutrition';
+ import type {Category} from '#lib/domain/nutrition';
  let {category}:{category:Category}=$props();
 </script>
 <svg viewBox="0 0 32 32" aria-hidden="true" shape-rendering="crispEdges">

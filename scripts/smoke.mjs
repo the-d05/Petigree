@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 const dir=await mkdtemp(join(tmpdir(),'petigree-smoke-'));
 const origin='http://127.0.0.1:31987',password=randomUUID();
 const db=join(dir,'test.sqlite');
-const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:['ignore','pipe','pipe']});
+const child=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:['ignore','pipe','pipe']});
 let logs='';
 for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{logs+=chunk;});
 const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
@@ -91,7 +91,7 @@ try{
  const {DatabaseSync}=await import('node:sqlite');const restored=new DatabaseSync(join(dir,'backup.sqlite'),{readOnly:true});try{assert.equal(restored.prepare("SELECT count(*) n FROM settings WHERE key='sessions'").get().n,0);
  assert.equal(restored.prepare('SELECT revision FROM ledger_state').get().revision,2);}finally{restored.close();}
  const restoreOrigin='http://127.0.0.1:31989';
- const recovery=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31989',ORIGIN:restoreOrigin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'backup.sqlite')},stdio:'inherit'});
+ const recovery=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31989',ORIGIN:restoreOrigin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'backup.sqlite')},stdio:'inherit'});
  try{
   let recovered=false,restoreCookie;
   for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:activeCookie},signal:AbortSignal.timeout(1000)});if(response.status===401){

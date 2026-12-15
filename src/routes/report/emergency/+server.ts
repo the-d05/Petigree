@@ -1,5 +1,5 @@
-import {getProfile} from '$lib/server/profile';
-import {careRecords} from '$lib/server/care';
+import {getProfile} from '#lib/server/profile';
+import {careRecords} from '#lib/server/care';
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export const GET=()=>{
  const profile=getProfile(),records=[...careRecords()].sort((a,b)=>b.at.localeCompare(a.at));

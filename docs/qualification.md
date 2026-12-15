@@ -1,3 +1,18 @@
+# Current qualification, RC2
+
+[RC2 evidence](release-candidate.md) supersedes earlier totals. The earlier chronological entries remain for traceability.
+
+## Findings and corrections
+
+1. C06. Care writes now check removal IDs and commit inside one SQLite transaction. Equivalent UUID capitalization is treated as the same identity. Retention previews refuse stale policy revisions and distinguish entries by time, type and reminder presence. File names are visible before confirmation. Repeat requests after removal remain blocked. This does not erase older backups or exports.
+2. F06, F07 and N06. Partial wet servings can now be reconciled after a subsequent offer closes them. Both the UI and stored planner use the same residual dry quantities. Only outstanding dry food is added to today's available energy. Previous consumption remains on its original day. The reserve is excluded from new-offer counts. Snapshot algorithm 4 separates these inputs from earlier recommendations. The synthetic test weighs a 40 kcal serving with one quarter already consumed, verifies a 30 kcal reserve, compares numeric projections and checks the wet correction after two day boundaries.
+3. A06 and A09. The new framework can reject foreign origins before application hooks execute. The service entry now supplies privacy headers at the HTTP layer too. Startup through server.mjs is required. The TLS fixture uses a distinct port from the ordinary smoke service. The isolated migration was tested before adoption.
+4. Screens and workflow. Native expandable sections reduce the distance to privacy controls and keep verification status visible. Browser tests exercise calibration through these controls. See visual-review.md for the inspection limits.
+
+## Local reproduction
+
+Use Node 22.24.0, npm ci --strict-peer-deps --engine-strict, npm run check, npm test, npm run build, npx playwright install chromium and npm audit. Run node against each of scripts/smoke.mjs, scripts/https-smoke.mjs, scripts/browser.mjs, scripts/household.mjs, scripts/midnight.mjs and scripts/visual.mjs. Set CHROMIUM_PATH only for an alternative local Chromium executable. CI uses the browser revision installed by Playwright.
+
 # Release qualification, 15 December 2026
 
 Candidate based on 7fae8fc. Use the revision containing this document to identify the tested tree. The release remains on hold.

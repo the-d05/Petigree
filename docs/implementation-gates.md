@@ -1,3 +1,7 @@
+# Current release gates
+
+RC2 local checks passed. Hosted CI must be verified independently on the published SHA. See [current evidence](release-candidate.md). Historical results below do not authorize deployment.
+
 # Implementation and release gates
 Development branch, not approved for real household data.
 

@@ -1,11 +1,11 @@
 import {json} from '@sveltejs/kit';
 import type {RequestHandler} from './$types';
-import {database} from '$lib/server/db';
-import {getProfile} from '$lib/server/profile';
-import {localDay,previousDays} from '$lib/domain/calendar';
+import {database} from '#lib/server/db';
+import {getProfile} from '#lib/server/profile';
+import {localDay,previousDays} from '#lib/domain/calendar';
 import {z} from 'zod';
 const schema=z.object({day:z.string(),complete:z.boolean()}).strict();
-import {marks,validMarks} from '$lib/server/completeness';
+import {marks,validMarks} from '#lib/server/completeness';
 export const GET:RequestHandler=()=>json(validMarks());
 export const POST:RequestHandler=async({request})=>{
  try{

@@ -11,11 +11,11 @@ F02.04,F02,Additional primary Paté can be entered without erasing first serving
 F02.05,F02,Reused serving identifiers rejected,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
 F03.01,F03,Snap to eighths,radial.ts,tested,radial.test.ts,tested,radial.test.ts
 F03.02,F03,Neither endpoint wraps,radial.ts,tested,radial.test.ts,tested,radial.test.ts
-F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browser.mjs,unverified,Run 108 sequential hold timeout; pointer arming and busy-state fix committed; rerun required.
+F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browser.mjs,tested,"RC2 browser.mjs passed Chromium touch drag, single revision, subsequent hold and correction"
 F03.04,F03,Scrolling before hold leaves revision unchanged,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.05,F03,Pointer cancel writes nothing,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.06,F03,Keyboard opens accessible non-drag slider,+page.svelte,tested,browser.mjs,tested,browser.mjs
-F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,"Run 105 passed keyboard and Chromium AX tree assertions; actual screen-reader speech external."
+F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,Run 105 passed keyboard and Chromium AX tree assertions; actual screen-reader speech external.
 F04.01,F04,Dismissed historical correction preserves revision,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F04.02,F04,Deliberate hold edits finalized portion,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F05.01,F05,57 treats accepted despite normal planning range,feeding.ts,tested,browser.mjs,tested,browser.mjs
@@ -30,7 +30,7 @@ F06.05,F06,Removal supports unknown intake,feeding.ts,tested,feeding.test.ts,tes
 F06.06,F06,API accepts only whole prepared portions,request.ts,gap,positive quantity accepts fractions,tested,smoke.mjs
 F07.01,F07,Top up permits open dry food,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
 F07.02,F07,Replacement requires reconciliation,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
-F07.03,F07,Open grazing carries across local midnight exactly once,+page.svelte,unverified,midnight browser test missing,tested,multiday.test.ts
+F07.03,F07,Open grazing carries across local midnight exactly once,+page.svelte,unverified,midnight browser test missing,tested,"multiday.test.ts and midnight.mjs check serving date, separate receipt and cross-day availability"
 F08.01,F08,Undo restores prior automatic closure,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
 F08.02,F08,Dependent changes redo in order,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
 F08.03,F08,Reject unsafe reversal after later observation,feeding.ts,tested,feeding.test.ts,tested,feeding.test.ts
@@ -55,7 +55,7 @@ N05.02,N05,Increasing energy cannot inflate supplemental budget,planner.ts,teste
 N05.03,N05,Assumed intake does not trigger next-day restriction,planner.ts,unverified,history invariance test missing,tested,planner.test.ts
 N06.01,N06,Assumed energy separated from observed,nutrition.ts,tested,nutrition.test.ts,tested,nutrition.test.ts
 N06.02,N06,Unknown energy remains explicit,nutrition.ts,tested,nutrition.test.ts,tested,nutrition.test.ts
-N06.03,N06,Projected total distinguished from observed intake,+page.svelte,unverified,display test missing,tested,household.mjs
+N06.03,N06,Projected total distinguished from observed intake,+page.svelte,unverified,display test missing,tested,"midnight.mjs numeric projection, observed and assumed totals, household.mjs labels"
 N07.01,N07,Incomplete days excluded from reliable averages,history.ts,tested,history.test.ts,tested,history.test.ts
 N07.02,N07,Observed day requires explicit completeness,history.ts,tested,history.test.ts,tested,history.test.ts
 N08.01,N08,Same inputs retain snapshot identity after restart,plan-store.ts,unverified,restart snapshot test missing,tested,smoke.mjs
@@ -84,7 +84,7 @@ C05.02,C05,Emergency summary distinguishes medication history,report/emergency,t
 C05.03,C05,JSON retains attachment hashes,api/export,tested,smoke.mjs,tested,smoke.mjs
 C05.04,C05,CSV includes feeding version,api/export/csv,tested,smoke.mjs,tested,smoke.mjs
 C06.01,C06,Set private record retention with no default expiry,settings,gap,attachment deletion only,tested,retention.test.ts and retention-browser.mjs
-C06.02,C06,Preview affected dependencies before applying retention,settings,gap,absent,tested,retention.test.ts and retention-browser.mjs
+C06.02,C06,Preview affected dependencies before applying retention,settings,gap,absent,tested,"retention.test.ts and retention-browser.mjs verify correction chains, reminder protection and document names"
 C06.03,C06,Stale preview cannot delete changed records,settings,gap,absent,tested,retention.test.ts and retention-browser.mjs
 C06.04,C06,Remove selected records without orphaning dependent files,settings,gap,absent,tested,retention.test.ts and retention-browser.mjs
 A01.01,A01,One Node production service builds,package.json,tested,npm run build,tested,npm run build
@@ -100,7 +100,7 @@ A04.02,A04,Reconnect refreshes settings and care changes,+page.svelte,unverified
 A05.01,A05,Offline restart retains pending count,outbox.ts,tested,browser.mjs,tested,browser.mjs
 A05.02,A05,Reconnect drains queue into ledger,outbox.ts,tested,browser.mjs,tested,browser.mjs
 A05.03,A05,Stale queued action can be resolved without losing unrelated work,outbox.ts,unverified,conflict recovery test missing,tested,outbox.test.ts
-A05.04,A05,PWA installation launches signed-in shell,manifest.webmanifest,unverified,install test missing,unverified,"Run 105 passed Chromium manifest and installability and private cache assertions; actual OS installation external."
+A05.04,A05,PWA installation launches signed-in shell,manifest.webmanifest,unverified,install test missing,unverified,Run 105 passed Chromium manifest and installability and private cache assertions; actual OS installation external.
 A06.01,A06,Unauthorized ledger read denied,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
 A06.02,A06,Foreign mutation origin rejected,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
 A06.03,A06,Login throttle returns 429,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
@@ -111,7 +111,7 @@ A08.02,A08,Restart restored copy with expected ledger and care state,backup.mjs,
 A08.03,A08,Recovered attachment bytes match original hash,backup.mjs,unverified,attachment restore verification missing,tested,smoke.mjs
 A09.01,A09,Reproducible dependency installation,package-lock.json,tested,npm ci,tested,npm ci
 A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit --omit=dev,tested,npm audit --omit=dev
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,Run 105 passed; repeat run 106 failed mandatory TLS gate. New candidate requires full CI.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,Require successful hosted validation for the exact RC2 commit. Earlier runs apply to earlier trees only.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -129,6 +129,9 @@ C06.08,C06,Disconnected device cannot restage old feeding entries and clears sna
 C06.09,C06,Feeding deletion preview fails on changed ledger or plans and expiry,retention.test.ts,gap,Limited preview test,tested,Run 49627459436 passed adversarial unit tests.
 A06.05,A06,Security headers apply to authorization failures and public shell as well as private success,hooks.server.ts,gap,Early responses bypassed headers,tested,Run 105 passed synthetic HTTPS security headers on success and denial.
 A06.06,A06,Established event stream closes after session revocation,ledger/stream,gap,Only initial connection authenticated,tested,Run 105 passed revoked session stream termination.
-A06.07,A06,Canonical HTTPS proxy enforces secure cookies origin and request body limit,scripts/https-smoke.mjs,unverified,Only loopback HTTP previously tested,unverified,Run 106 early 413 logged but proxy client ECONNRESET; fixture corrected and rerun required.
+A06.07,A06,Canonical HTTPS proxy enforces secure cookies origin and request body limit,scripts/https-smoke.mjs,unverified,Only loopback HTTP previously tested,tested,"RC2 https-smoke.mjs through server.mjs passed secure headers, cookies, CSRF, early 413 and revoked stream"
 F03.08,F03,Pointer angle uses rendered SVG center and all portion actions fit standard mobile viewport,+page.svelte,gap,Dialog center and concealed removal action,tested,Run 105 passed browser and visual geometry tests; screenshot artifact 16920299498 reviewed at three widths.
-A09.04,A09,Full build and test dependency advisory review and reproducible browser toolchain,scripts/dependency-review.mjs,gap,Production-only audit and unlocked browser installation,unverified,Minor candidate passed run 49629779378 but six findings remain; strict major upgrade candidate and full regression pending.
+A09.04,A09,Full build and test dependency advisory review and reproducible browser toolchain,scripts/dependency-review.mjs,gap,Production-only audit and unlocked browser installation,tested,"RC2 strict npm ci, full npm audit zero, Playwright lock, application and worker checks, all six regression scripts"
+C06.10,C06,Delayed correction and case-variant retries cannot recreate deleted care,care.ts,gap,RC2 independent review,tested,retention.test.ts
+F06.07,F06,Reconcile a partially consumed wet serving after automatic closure from Journal,+page.svelte,gap,RC2 independent review,tested,midnight.mjs
+N06.04,N06,Reserve only outstanding prior dry energy once without increasing observed intake,history.ts and planner.ts,gap,RC2 independent review,tested,midnight.mjs

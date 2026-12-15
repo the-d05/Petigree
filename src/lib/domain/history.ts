@@ -28,3 +28,12 @@ export function describePeriod(t:ReturnType<typeof summarizePeriods>[number]){
  const average=t.trend?t.trend.averageKcal.toFixed(1)+' kcal/day':'Insufficient reliable records';
  return t.days+' days: '+average+'. '+t.usable+' usable, '+t.missing+' missing, '+t.estimated+' estimated, '+(t.days-t.usable-t.missing-t.estimated)+' other incomplete or uncertain.';
 }
+
+/** Residual dry food is available across days without another offer or consumption event. */
+export function dryCarryover(records:readonly Serving[],zone:string,day:string):Serving[]{
+ return records.flatMap(r=>{
+  if(r.food.category!=='dry'||r.finalizedAt||localDay(r.servedAt,zone)>=day)return [];
+  const offered=r.offered-(r.consumed??0)-r.discarded-(r.unresolved??0);
+  return offered>0?[{...r,offered,consumed:null,discarded:0,unresolved:0,confidence:'unknown' as const}]:[];
+ });
+}

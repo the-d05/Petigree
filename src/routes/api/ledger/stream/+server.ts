@@ -1,7 +1,7 @@
 import type {RequestHandler} from './$types';
-import {database} from '$lib/server/db';
-import {env} from '$env/dynamic/private';
-import {validSession} from '$lib/server/session';
+import {database} from '#lib/server/db';
+import {env} from 'node:process';
+import {validSession} from '#lib/server/session';
 export const GET:RequestHandler=({request,cookies})=>{
  const token=cookies.get('petigree_session');
  const encoder=new TextEncoder();

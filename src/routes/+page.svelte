@@ -1,21 +1,21 @@
 <script lang="ts">
- import FeedingRetention from '$lib/components/FeedingRetention.svelte';
- import Retention from '$lib/components/Retention.svelte';
- import {localMinute as careMinute,nextReminder,dueInstant} from '$lib/domain/care-time';
+ import FeedingRetention from '#lib/components/FeedingRetention.svelte';
+ import Retention from '#lib/components/Retention.svelte';
+ import {localMinute as careMinute,nextReminder,dueInstant} from '#lib/domain/care-time';
  let savingCare=$state(false);
- import {defaultWindows,scheduledMeals,elapsedAt,type MealWindows} from '$lib/domain/meal-windows';
- import {diary} from '$lib/domain/diary';
+ import {defaultWindows,scheduledMeals,elapsedAt,type MealWindows} from '#lib/domain/meal-windows';
+ import {diary} from '#lib/domain/diary';
  let diaryDate=$state('');
  import {onMount} from 'svelte';
- import FoodSprite from '$lib/components/FoodSprite.svelte';
- import CatSprite from '$lib/components/CatSprite.svelte';
- import {enqueue,pending,deliver,restage,replaceReviewed,discardReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '$lib/client/outbox';
- import {adjustRing,snapRing} from '$lib/domain/radial';
- import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
- import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
- import {dailyHistory,historyTrends,describePeriod} from '$lib/domain/history';
- import {plan} from '$lib/domain/planner';
- import {localDay} from '$lib/domain/calendar';
+ import FoodSprite from '#lib/components/FoodSprite.svelte';
+ import CatSprite from '#lib/components/CatSprite.svelte';
+ import {enqueue,pending,deliver,restage,replaceReviewed,discardReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
+ import {adjustRing,snapRing} from '#lib/domain/radial';
+ import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
+ import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '#lib/domain/nutrition';
+ import {dryCarryover,dailyHistory,historyTrends,describePeriod} from '#lib/domain/history';
+ import {plan} from '#lib/domain/planner';
+ import {localDay} from '#lib/domain/calendar';
  let ledger:Ledger=$state(emptyLedger());
  let tab=$state('Feeding');
  let error=$state('');
@@ -23,7 +23,7 @@
  let queued=$state(0), blocked=$state(false);
  let confirmed:Ledger=emptyLedger();
  let profileRevision=0,draftRevision=0;
- import type {Preference} from '$lib/domain/planner';
+ import type {Preference} from '#lib/domain/planner';
  let preference=$state<Preference>({}),draftPreference=$state<Preference>({});
  type OfflineProfile={preference?:Preference;revision?:number;foods:Record<Category,Product>;zone:string;name:string;target:{min:number;max:number;source?:string}|null;treatLimit:number;mealWindows?:MealWindows};
  let trustedDevice=$state(false),offline=$state(false),snapshotExpiry=0;
@@ -57,10 +57,10 @@
  let treatMeal=$state<Meal|null>(null);
  let dryMeal=$state<Meal|null>(null);
  function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
- import ProductDetails from '$lib/components/ProductDetails.svelte';
- import type {LabelDetails} from '$lib/domain/calibration';
+ import ProductDetails from '#lib/components/ProductDetails.svelte';
+ import type {LabelDetails} from '#lib/domain/calibration';
  type Product=FoodVersion & LabelDetails & {name:string;source:string;servingUnit:string};
- import {reviewPrompts,options,keys,observationLines,type Observation} from '$lib/domain/observation';
+ import {reviewPrompts,options,keys,observationLines,type Observation} from '#lib/domain/observation';
  let observation=$state<Observation>({});
  type Care={observation?:Observation;id:string;kind:string;at:string;title:string;notes:string;weightKg?:number;bcs?:number;dueAt:string|null;repeatDays?:number;supersedes?:string;correctionReason?:string};
  let care=$state<Care[]>([]);
@@ -89,9 +89,11 @@
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
+ let carryover=$derived(day?dryCarryover(records,zone,day):[]);
+ let priorDry=$derived(summarize(carryover));
  let savedPlan=$state<{id:string;revision:number;createdAt:string;day:string;zone:string;result:ReturnType<typeof plan>}|null>(null);
  async function recordPlan(){if(offline||queued||!ready)return;try{const res=await fetch('/api/plan',{method:'POST'});if(res.ok)savedPlan=await res.json();}catch{/* local preview remains available */}}
- let recommendation=$derived(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,elapsedMeals}):null);
+ let recommendation=$derived(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -260,7 +262,8 @@
  {#if error}<p role="alert">{error}</p>{/if}
  {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy} onclick={retryReviewed}>Review and retry pending entries</button><button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
- <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
+ <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{(totals.outstanding+priorDry.outstanding).toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount+priorDry.unknownEnergyCount} unknown-energy servings</p>
+ {#if carryover.length}<p>Available includes {priorDry.outstanding.toFixed(1)} known kcal of dry food carried over from earlier days.{priorDry.unknownEnergyCount?' Some carryover energy is unknown.':''}</p>{/if}</section>
  {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if savedPlan&&savedPlan.revision===ledger.revision}<small>Recorded plan: {new Date(savedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
  {#each meals as meal}
  <section><h2>{names[meal]}</h2>{#if meal!=='bonus'}<small>{mealWindows[meal].start} to {mealWindows[meal].end}</small>{/if}<div class="foods">
@@ -306,12 +309,15 @@
  {/each}
  <label>Estimated moisture from food (mL, excludes drinking water)<input type="number" min="0" step="any" bind:value={observation.foodWaterMl}/></label>
  </fieldset>{/if}<label>Notes<textarea bind:value={careNotes}></textarea></label><label>Next due in {zone} (optional)<input type="datetime-local" bind:value={careDue}/></label><label>Repeat interval in days (optional)<input type="number" min="1" max="3650" step="1" bind:value={repeatDays}/></label>{#if correction}<label>Correction reason<input required bind:value={correctionReason}/></label><button type="button" onclick={clearCare}>Cancel correction</button>{/if}<button type="submit" disabled={savingCare}>{correction?'Save correction':'Record'}</button></form></section>
- {:else if draftFoods}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label></fieldset><fieldset><legend>Planning preferences</legend>
+ {:else if draftFoods}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><details class="settings-block"><summary>Meal windows</summary><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset></details><details class="settings-block"><summary>Nutrition and planning</summary><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label></fieldset><fieldset><legend>Planning preferences</legend>
  <small>Optional. These choices do not change the reference range. Clear preferred energy when disabling planning.</small>
  <label>Preferred daily kcal<input type="number" step="any" min={minEnergy??1} max={maxEnergy} bind:value={draftPreference.kcal}/></label>
  <label>Preferred food for moisture at equal energy<select bind:value={draftPreference.moistureChoice}><option value={undefined}>No preference</option><option value="pate">Paté</option><option value="lickable">Licky</option></select></label>
  <small>Based on your label review. This does not estimate water intake.</small>
- <label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
+ <label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset></details>
+ {#each categories as category}
+ <details class="settings-block"><summary>{foodLabels[category]} · {draftFoods[category].verified?'Verified':'Review label'}</summary>
+ <fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset></details>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
  <FeedingRetention unavailable={offline||!ready||queued>0||blocked} afterDelete={async()=>{await disableOffline();savedPlan=null;completeDays=[];await refresh();await loadHistory();}}/>
  <Retention {zone} afterDelete={()=>{clearCare();care=[];attachments=[];attachmentCare='';attachmentFiles=undefined;deleting=null;deleteReason='';void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
@@ -322,10 +328,14 @@
  <div class="overlay" role="dialog" aria-modal="true" aria-label="Adjust recorded consumption"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
  <h2>{foodLabels[held.food.category]}</h2><small>{held.offered} offered · {held.consumed===null?'Consumption unknown':held.consumed+' previously recorded'}{held.discarded?' · '+held.discarded+' discarded':''}</small>
  {#if held.food.category==='chase'}<small>Drag up or down to adjust by whole pieces.</small><label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
- <p id="portion-keyboard-help">Select the observed portion, then activate Record observed portion. Close or Escape cancels.</p><label>Accessible portion adjustment<input type="range" min="0" max={maxEighths(held)} step="1" bind:value={fraction} aria-valuetext={fraction+' of 8 eighths, '+(fraction*12.5)+' percent'} aria-describedby="portion-keyboard-help" /></label><button disabled={busy||blocked||!ready||fraction>maxEighths(held)} onclick={commitPortion}>Record observed portion</button>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
+ <p id="portion-keyboard-help">Select the observed portion, then activate Record observed portion. Close or Escape cancels.</p><label>Accessible portion adjustment<input type="range" min="0" max={maxEighths(held)} step="1" bind:value={fraction} aria-valuetext={fraction+' of 8 eighths, '+(fraction*12.5)+' percent'} aria-describedby="portion-keyboard-help" /></label><button disabled={busy||blocked||!ready||fraction>maxEighths(held)} onclick={commitPortion}>Record observed portion</button>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt||(held.food.category!=='chase'&&(held.unresolved>0||held.confidence==='assumed'))}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
  </div></div>
 {/if}
 <style>
+ .settings-block{border:1px solid #667d89;border-radius:8px;background:#24313f;padding:0 10px}
+ .settings-block>summary{padding:14px 0;cursor:pointer;color:#ffda9a;font-weight:600}
+ .settings-block[open]{padding-bottom:10px}
+
  :global(body){margin:0;background:#202934;color:#e8d8bb;font-family:system-ui,sans-serif}main{max-width:720px;margin:auto;padding:16px 16px 90px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:1.8rem}h2{font-size:1.1rem;margin:0 0 10px}section{background:#2d3945;border-radius:12px;margin:10px 0;padding:14px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.summary p{grid-column:1/-1;margin:0}strong,small{display:block}strong{font-size:1.6rem}.foods{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:inherit;background:#384755;border:1px solid #526370;border-radius:10px;padding:12px;min-height:48px;cursor:pointer}.food{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:pan-y;user-select:none}.sprite{font-size:2.4rem;color:#c7aa80}.ghost .sprite{opacity:.3}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;background:#202934;padding:12px}nav button.active{background:#536b60}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0008;pointer-events:auto}.dial{background:#283643;border-radius:24px;padding:16px;width:220px;pointer-events:auto}.dial svg{width:100%}.dial input{width:100%}
 form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font:inherit;padding:8px;border-radius:6px;border:1px solid #71818d;background:#202934;color:inherit}fieldset{display:grid;gap:8px;border:1px solid #71818d;border-radius:8px}a{color:#b4d4eb}
 

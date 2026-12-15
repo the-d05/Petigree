@@ -1,7 +1,7 @@
 import {json,isHttpError} from '@sveltejs/kit';
-import {database} from '$lib/server/db';
-import {getProfile,productHistory} from '$lib/server/profile';
-import {eventRequest} from '$lib/server/request';
+import {database} from '#lib/server/db';
+import {getProfile,productHistory} from '#lib/server/profile';
+import {eventRequest} from '#lib/server/request';
 import type {RequestHandler} from './$types';
 export const GET:RequestHandler=()=>json(database().read(),{headers:{'cache-control':'no-store'}});
 export const POST:RequestHandler=async({request})=>{

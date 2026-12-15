@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --strict-peer-deps --engine-strict --no-audit --no-fund
       - uses: actions/upload-artifact@v4
         with:
           name: dependency-lock
@@ -27,10 +27,10 @@ jobs:
         id: tls
         run: node scripts/https-smoke.mjs
         continue-on-error: true
-      - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/browser.mjs
       - run: node scripts/household.mjs
+      - run: node scripts/midnight.mjs
       - run: node scripts/visual.mjs
         env:
           PETIGREE_VISUAL_DIR: ${{ runner.temp }}/petigree-visual
@@ -41,7 +41,7 @@ jobs:
           path: ${{ runner.temp }}/petigree-visual
           if-no-files-found: warn
           retention-days: 7
-      - run: npm audit --omit=dev --json
+      - run: npm audit --json
         if: always()
       - name: Enforce HTTPS regression result
         if: always()

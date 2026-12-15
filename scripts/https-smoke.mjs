@@ -9,7 +9,7 @@ import {request as upstreamRequest} from 'node:http';
 
 const dir=await mkdtemp(join(tmpdir(),'petigree-tls-'));
 const password=randomUUID();
-const host='127.0.0.1',backend=31986,port=31987,origin='https://'+host+':'+port;
+const host='127.0.0.1',backend=31986,port=32086,origin='https://'+host+':'+port;
 let child,proxy;
 function request(path,{method='GET',headers={},body,stream=false}={}){
  return new Promise((resolve,reject)=>{
@@ -38,7 +38,7 @@ try{
   res.on('close',()=>upstream.destroy());upstream.flushHeaders();req.pipe(upstream);
  });
  await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(port,host,resolve);});
- child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:host,PORT:String(backend),ORIGIN:origin,BODY_SIZE_LIMIT:'6M',PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'synthetic.sqlite')},stdio:'inherit'});
+ child=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:host,PORT:String(backend),ORIGIN:origin,BODY_SIZE_LIMIT:'6M',PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'synthetic.sqlite')},stdio:'inherit'});
  let ready=false;
  for(let i=0;i<40;i++){try{if((await request('/api/health')).status===200){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);

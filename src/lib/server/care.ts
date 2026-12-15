@@ -17,8 +17,12 @@ export class DuplicateMedication extends Error {
  constructor(readonly prior:CareRecord){super('Possible duplicate medication record');}
 }
 function normalized(title:string){return title.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');}
-export function addCare(input:unknown,acknowledged:string|null=null){const record=careSchema.parse(input);if(database().setting<{ids:string[]}[]>('care-removals',[]).some(batch=>batch.ids.includes(record.id)))throw Error('Record previously removed');
- const records=careAudit();const prior=records.find(r=>r.id===record.id);if(prior){if(JSON.stringify(prior)!==JSON.stringify(record))throw Error('Conflicting record');return careRecords();}if(record.supersedes&&!careRecords().some(r=>r.id===record.supersedes&&r.kind===record.kind))throw Error('Correction target is no longer active or kind differs');
+export function addCare(input:unknown,acknowledged:string|null=null){const record=careSchema.parse(input);
+ return database().transaction(()=>saveCare(record,acknowledged));
+}
+function saveCare(record:CareRecord,acknowledged:string|null){
+ if(database().setting<{ids:string[]}[]>('care-removals',[]).some(batch=>batch.ids.some(id=>id.toLowerCase()===record.id.toLowerCase())))throw Error('Record previously removed');
+ const records=careAudit();const prior=records.find(r=>r.id.toLowerCase()===record.id.toLowerCase());if(prior){if(JSON.stringify(prior)!==JSON.stringify(record))throw Error('Conflicting record');return careRecords();}if(record.supersedes&&!careRecords().some(r=>r.id===record.supersedes&&r.kind===record.kind))throw Error('Correction target is no longer active or kind differs');
  if(record.kind==='medication'){
   const match=careRecords().reverse().find(r=>r.kind==='medication'&&r.id!==record.supersedes&&
    normalized(r.title)===normalized(record.title)&&Math.abs(Date.parse(r.at)-Date.parse(record.at))<=86400000);
