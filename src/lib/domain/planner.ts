@@ -32,16 +32,16 @@ export function plan(input:PlanInput):PlanResult {
         for(const item of items){const f=foods[item.category];const energy=f.kcalPerServing!*item.quantity;kcal+=energy;if(f.adequacy==='supplemental')supplemental+=energy;}
         const fraction=kcal>0?supplemental/kcal:1;
         const excess=Math.max(0,kcal-target.max),deficit=Math.max(0,target.min-kcal);
-        const supplementalExcess=Math.max(0,fraction-.1);
-        // Do not add energy merely to dilute treats. Energy outside reference dominates.
-        const rank=(excess+deficit)*1000+supplementalExcess*1000+(historyRatio!==null&&historyRatio>.1?supplemental*.5:0)-treats*.15+(fourth?0:1)+(fourth==='dry'?1:0);
+        const supplementalExcess=Math.max(0,supplemental-Math.min(kcal,target.min)*.1);
+        // Cap supplemental budget at the minimum reference energy: adding complete food above that reference cannot improve the composition score.
+        const rank=(excess+deficit)*1000+supplementalExcess*1000+(historyRatio!==null&&historyRatio>.1?supplemental*.5:0)-treats*.15+Math.max(0,kcal-target.min)*.01+(fourth?1:0)+(fourth==='dry'?1:0);
         if(rank<score){score=rank;best={items,kcal,supplementalFraction:fraction,feasible:excess===0&&deficit===0&&supplementalExcess<1e-9,reasons:[]};}
       }
     }
   }
   if(!best)return {items:core,kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
   best.reasons.push('Preserves breakfast and primary meals with lunch and dinner enrichment.');
-  if(historyRatio!==null&&historyRatio>.1)best.reasons.push('Reliable recent supplemental intake exceeds the configured 10% guideline; prioritizes composition.');
+  if(historyRatio!==null&&historyRatio>.1)best.reasons.push('Reliable recent supplemental intake exceeds the configured 10% guideline; prioritizes composition without increasing energy to dilute supplemental intake.');
   if(historyRatio===null)best.reasons.push('Insufficient reliable history; no history-based adjustment.');
   if(!best.feasible)best.reasons.push('No enumerated combination meets all reference objectives; review product choices and targets.');
   return best;
