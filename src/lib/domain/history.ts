@@ -1,15 +1,30 @@
 import {localDay,previousDays} from './calendar';
-import {summarize,rollingTrend,type Serving,type DailyTotal} from './nutrition';
+import {summarize,rollingTrend,type Serving} from './nutrition';
 /** Completeness is explicitly attested; absence of records is never a zero-intake day. */
-export function dailyHistory(records:readonly Serving[],completeDays:readonly string[],zone:string,day:string,count:number):DailyTotal[]{
+export function dailyHistory(records:readonly Serving[],completeDays:readonly string[],zone:string,day:string,count:number){
  const grouped=new Map<string,Serving[]>();
  for(const r of records){const key=localDay(r.servedAt,zone);const group=grouped.get(key)??[];group.push(r);grouped.set(key,group);}
  const marked=new Set(completeDays);
  return previousDays(day,count).map(key=>{
   const entries=grouped.get(key)??[],total=summarize(entries);
-  return {day:key,completeLog:marked.has(key)&&entries.length>0,reliable:entries.length>0&&total.reliable,kcal:total.kcal,supplemental:total.supplemental};
+  return {day:key,recorded:entries.length>0,estimated:entries.some(r=>r.confidence==='assumed'),completeLog:marked.has(key)&&entries.length>0,reliable:entries.length>0&&total.reliable,kcal:total.kcal,supplemental:total.supplemental};
  });
 }
 export function historyTrends(records:readonly Serving[],completeDays:readonly string[],zone:string,day:string){
- return [3,7,14,30,90].map(days=>({days,trend:rollingTrend(dailyHistory(records,completeDays,zone,day,days),days)}));
+ return summarizePeriods(dailyHistory(records,completeDays,zone,day,365));
+}
+
+export function summarizePeriods(history:ReturnType<typeof dailyHistory>){
+ return [3,7,14,30,90,365].map(days=>{
+  const window=history.slice(-days);
+  const missing=days-window.filter(d=>d.recorded).length;
+  const estimated=window.filter(d=>d.estimated).length;
+  const usable=window.filter(d=>rollingTrend([d],1)!==null).length;
+  return {days,missing,estimated,usable,trend:rollingTrend(window,days)};
+ });
+}
+
+export function describePeriod(t:ReturnType<typeof summarizePeriods>[number]){
+ const average=t.trend?t.trend.averageKcal.toFixed(1)+' kcal/day':'Insufficient reliable records';
+ return t.days+' days: '+average+'. '+t.usable+' usable, '+t.missing+' missing, '+t.estimated+' estimated, '+(t.days-t.usable-t.missing-t.estimated)+' other incomplete or uncertain.';
 }

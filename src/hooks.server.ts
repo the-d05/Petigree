@@ -7,7 +7,7 @@ const failures:number[]=[];
 const interval=60_000,attemptLimit=8;
 function throttled(){const cutoff=Date.now()-interval;while(failures.length&&failures[0]<=cutoff)failures.shift();return failures.length>=attemptLimit;}
 // Single household access gate. HTTPS is required outside loopback testing.
-export const handle:Handle=async({event,resolve})=>{
+const authorize:Handle=async({event,resolve})=>{
  if(event.url.pathname==='/api/health')return resolve(event);
  // Public empty application shell contains no server-side household data.
  if(event.url.pathname==='/offline-shell'&&event.request.method==='GET')return resolve(event);
@@ -39,4 +39,26 @@ export const handle:Handle=async({event,resolve})=>{
  response.headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');
  if(event.url.protocol==='https:')response.headers.set('Strict-Transport-Security','max-age=31536000');
  return response;
+};
+
+// Never serialize the request, URL, route parameters, identity or error.
+export const handle:Handle=async input=>{
+ const start=performance.now();
+ let status=500;
+ try{
+  const response=await authorize(input);
+  status=response.status;
+  return response;
+ }finally{
+  console.info(JSON.stringify({
+   event:'http_request',time:new Date().toISOString(),
+   scope:input.event.url.pathname.startsWith('/api/')?'api':'page',
+   status,durationMs:Math.round(performance.now()-start)
+  }));
+ }
+};
+
+export const handleError=()=>{
+ console.error(JSON.stringify({event:'unexpected_error',time:new Date().toISOString()}));
+ return {message:'Unexpected server error'};
 };

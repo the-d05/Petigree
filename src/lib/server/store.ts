@@ -28,11 +28,14 @@ export class Store {
   this.db.exec('BEGIN IMMEDIATE');
   try {
    const prior=this.read();
+   const received=new Date();
+   const captured=Date.parse(request.at);
+   if(!Number.isFinite(captured)||captured>received.getTime()+300_000) throw Error("Check device clock. Event time is invalid or more than five minutes ahead.");
    if(Boolean(request.action)===Boolean(request.reverse)) throw new Error('Specify exactly one action');
    const next=request.action?execute(prior,request.action,request.eventId,request.at,request.expected):reverseEvent(prior,request.reverse!,request.eventId,request.at,request.expected);
    if(next!==prior){
     const event=next.events.at(-1)!;
-    this.db.prepare('INSERT INTO event_log VALUES(?,?,?,?)').run(event.revision,event.id,new Date().toISOString(),JSON.stringify(event));
+    this.db.prepare('INSERT INTO event_log VALUES(?,?,?,?)').run(event.revision,event.id,received.toISOString(),JSON.stringify(event));
     this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(next.revision,JSON.stringify(next));
    }
    this.db.exec('COMMIT');return next;

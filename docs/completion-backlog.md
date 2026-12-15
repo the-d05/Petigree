@@ -1,8 +1,11 @@
 # Prioritized completion backlog
-1. Confirm meal window tests, fix failures. F09.
-2. Historical deliberate correction and full radial drag/scroll acceptance. F03/F04.
-3. Expand versioned food metadata, measured calibration and planner product limits/stability. N03/N04/N09.
-4. Chronological event audit and 365-day reporting, structured optional observations. J01–J03.
-5. Medication duplicate warning and recurrence verification, retention controls. C02/C06.
-6. Clock skew, privacy-safe operational logging and populated upgrade rehearsal. A03/A07/A08.
-7. Final clean CI and release candidate review. External gates E01–E04 require actual household acceptance, not fabricated evidence.
+
+B1 closed F04, F09, J02, A03, A07 and A08. See requirements-traceability.md for evidence.
+
+1. F03. Extend browser.mjs touch cancellation coverage. Scrolling before hold must leave revision unchanged. A held touch drag must commit exactly one snapped observation.
+2. N03. Store versioned label fields and measured sample calibration. Verify edits preserve historical serving snapshots and reject invalid measurements.
+3. N04 and N09 depend on N03. Test deterministic whole portions, protected enrichment, product limits and stability against prior plans. Never restrict actual logging.
+4. J01 and J03. Show chronological events including reversals and structured observations. Test missing values separately from negative observations.
+5. C02. Warn about duplicate medication entries and verify recurrence across date and timezone boundaries without recommending doses.
+6. C06. Test retention and deletion across private records and attachments. Use E04 before applying household policy.
+7. Release after clean hosted CI, full matrix reconciliation and E01 through E04 evidence. Keep physical acceptance separate from simulated browser results.

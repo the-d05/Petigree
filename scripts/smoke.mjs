@@ -7,7 +7,9 @@ import {randomUUID} from 'node:crypto';
 const dir=await mkdtemp(join(tmpdir(),'petigree-smoke-'));
 const origin='http://127.0.0.1:31987',password=randomUUID();
 const db=join(dir,'test.sqlite');
-const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:'inherit'});
+const child=spawn(process.execPath,['build/index.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:['ignore','pipe','pipe']});
+let logs='';
+for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{logs+=chunk;});
 const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
 const headers={origin,'content-type':'application/json'};
 async function request(path,options={}){return fetch(origin+path,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(5000)});}
@@ -33,6 +35,7 @@ try{
  const event={eventId:randomUUID(),at:new Date().toISOString(),expected:0,action:{type:'serve',id:randomUUID(),petId:'default',food:{id:'synthetic',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true},meal:'breakfast',offered:1}};
  const post=(body,extra={})=>request('/api/ledger',{method:'POST',body:JSON.stringify(body),...extra});
  assert.equal((await post(event,{headers:{origin:'https://invalid.example'}})).status,403);
+ const future=await post({...event,at:new Date(Date.now()+600_000).toISOString()});assert.equal(future.status,400);assert.match(await future.text(),/device clock/);
  const first=await post(event);assert.equal(first.status,200);assert.equal((await first.json()).revision,1);
  assert.equal((await (await post(event)).json()).revision,1);
  assert.equal((await post({...event,eventId:randomUUID()})).status,409);
@@ -40,7 +43,7 @@ try{
  assert.equal((await fetch(origin+'/api/export/csv')).status,401);
  const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);
  const report=await request('/report');assert.equal(report.status,200);const html=await report.text();assert.match(html,/Synthetic report entry/);assert.match(html,/&lt;script&gt;unsafe/);assert(!html.includes('<script>unsafe'));
- assert.match(html,/Not logged/);assert.equal((await fetch(origin+'/report')).status,401);
+ assert.match(html,/Not logged/);assert.match(html,/365 days: Insufficient reliable records/);assert.equal((await fetch(origin+'/report')).status,401);
  const emergency=await request('/report/emergency');assert.equal(emergency.status,200);assert.match(await emergency.text(),/Not a current medication list/);assert.equal((await fetch(origin+'/report/emergency')).status,401);
  const original=(await care.json())[0];
  const correction={...original,id:randomUUID(),supersedes:original.id,correctionReason:'Synthetic transcription correction',notes:'Corrected note'};
@@ -87,5 +90,9 @@ try{
  }finally{recovery.kill();await new Promise(r=>{if(recovery.exitCode!==null||recovery.signalCode!==null)r();else recovery.once('exit',r);});}
  for(let i=0;i<8;i++){const denied=await request('/api/session/login',{method:'POST',headers:{authorization:'Basic invalid'}});assert.equal(denied.status,401);}
  const throttled=await request('/api/session/login',{method:'POST',headers:{authorization}});assert.equal(throttled.status,429);assert.equal(throttled.headers.get('retry-after'),'60');
+ const entries=logs.split('\n').filter(line=>line.startsWith('{')).map(line=>JSON.parse(line));
+ assert(entries.some(row=>row.event==='http_request'&&row.status===401));
+ for(const row of entries)assert.deepEqual(Object.keys(row).sort(),['durationMs','event','scope','status','time']);
+ for(const value of [password,authorization,activeCookie,event.eventId,'Synthetic report entry','/api/ledger'])assert(!logs.includes(value),'Private data in logs');
  console.log('Production smoke, private exports and fresh-service restore checks passed');
 }finally{child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});await rm(dir,{recursive:true,force:true});}

@@ -13,7 +13,7 @@ try{
  let ready=false;
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
- browser=await chromium.launch({headless:true});
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
  const context=await browser.newContext({viewport:{width:800,height:1100}});
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -101,6 +101,28 @@ try{
   await tablet.getByRole('group',{name:'Consumption adjustment'}).waitFor({state:'detached'});
   const after=await (await other.request.get(origin+'/api/ledger')).json();
   assert.equal(after.revision,synced.revision+1);
+  await page.getByRole('button',{name:'Journal',exact:true}).click();
+  const previous=page.getByRole('button',{name:/Finalized.*Paté.*0[.]5/}).first();
+  let warning='';
+  page.once('dialog',async dialog=>{warning=dialog.message();await dialog.dismiss();});
+  await previous.click();
+  assert.match(warning,/Correct finalized Paté/);
+  assert.equal(await page.getByRole('group',{name:'Consumption adjustment'}).count(),0);
+  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,after.revision);
+  page.once('dialog',dialog=>dialog.accept());
+  await previous.press('Enter');
+  await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('6');
+  await page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first().waitFor();
+  const corrected=page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first();
+  await corrected.hover();
+  await page.mouse.down();
+  const dial=page.getByRole('group',{name:'Consumption adjustment'});
+  await dial.waitFor({timeout:3000});
+  const bounds=await dial.boundingBox();assert(bounds);
+  await page.mouse.move(bounds.x+bounds.width/2+70,bounds.y+bounds.height/2);
+  await page.mouse.up();
+  await page.getByRole('button',{name:/Finalized.*Paté.*0[.]25/}).first().waitFor({timeout:3000});
+  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,after.revision+2);
  }finally{await other.close();}
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');

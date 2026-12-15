@@ -7,7 +7,7 @@
  import {adjustRing,snapRing} from '$lib/domain/radial';
  import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
- import {dailyHistory,historyTrends} from '$lib/domain/history';
+ import {dailyHistory,historyTrends,describePeriod} from '$lib/domain/history';
  import {plan} from '$lib/domain/planner';
  import {localDay} from '$lib/domain/calendar';
  let ledger:Ledger=$state(emptyLedger());
@@ -118,7 +118,7 @@
   if(category==='chase'){treatMeal=meal;treatCount=1;return;}
   if(category==='dry'){dryMeal=meal;return;}
   const r=existing(meal,category);
-  if(r&&meal!=='bonus'){const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
+  if(r&&meal!=='bonus'){if(r.finalizedAt){keyboardAdjust(r);return;}const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
   void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1});
  }
  function serveTreats(){if(treatMeal===null||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});treatMeal=null;}
@@ -139,7 +139,9 @@
  }
  function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase')return;held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}}
  function cancel(){clearTimeout(timer);held=null;suppress=true;}
- function keyboardAdjust(r:FoodRecord){heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
+ function keyboardAdjust(r:FoodRecord){
+  if(r.finalizedAt&&!window.confirm('Correct finalized '+foodLabels[r.food.category]+' from '+new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})+'? The original record stays in history.'))return;
+  heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
 <main>
@@ -165,7 +167,9 @@
  <section><h2>Outstanding from earlier</h2><button onclick={()=>keyboardAdjust(r)}>{foodLabels[r.food.category]} · {localDay(r.servedAt,zone)}</button></section>
  {/each}
  {:else if tab==='Journal'}
- <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{t.days} days: {t.trend?t.trend.averageKcal.toFixed(1)+' kcal/day':'Insufficient reliable records'}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onclick={()=>keyboardAdjust(r)}>{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
+ <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel}
+ oncontextmenu={e=>e.preventDefault()} onclick={e=>{if(e.detail&&suppress){suppress=false;return;}keyboardAdjust(r);}}>
+ {r.finalizedAt?'Finalized · Hold to correct or activate for options · ':''}{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
  {:else if tab==='Care'}
  <section><h2>Upcoming care</h2>{#each [...care].filter(r=>r.dueAt&& !care.some(n=>n.id!==r.id&&n.kind===r.kind&&n.title===r.title&&Date.parse(n.at)>Date.parse(r.at))).sort((a,b)=>(a.dueAt??'').localeCompare(b.dueAt??'')) as r}<p><strong>{r.title}</strong><small>{r.dueAt&&Date.parse(r.dueAt)<Date.now()?'Overdue':'Due'} · {r.dueAt?new Date(r.dueAt).toLocaleString(undefined,{timeZone:zone}):''}</small>{#if r.repeatDays}<small>Repeats every {r.repeatDays} days</small><button onclick={()=>completeRecurring(r)}>Prepare next completed occurrence</button>{/if}</p>{:else}<p>No scheduled care entries.</p>{/each}</section>
  <section><h2>Care history</h2>{#each [...care].sort((a,b)=>b.at.localeCompare(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString()} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#if r.correctionReason}<small>Corrected: {r.correctionReason}</small>{/if}<button onclick={()=>editCare(r)}>Correct record</button>{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
