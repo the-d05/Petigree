@@ -1,0 +1,3 @@
+# Implementation gates
+The current development branch contains unvalidated prototypes. Do not deploy with real records until build, dependency lock, authentication, data integrity, migration and restore tests pass.
+Profile changes create new product identifiers; historical feeding events preserve nutrition snapshots. Initial profiles have no verified energy values. Care records are append-only in the initial service. Care correction, recurrence, attachment handling and multi-process transactions remain outstanding. JSON export is not a database backup. Current SQLite implementation uses node:sqlite rather than Drizzle; migration strategy must be reconciled before release.
