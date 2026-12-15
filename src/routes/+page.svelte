@@ -2,7 +2,7 @@
  import {onMount} from 'svelte';
  import {enqueue,pending,deliver,removePending,SyncConflict,type Pending} from '$lib/client/outbox';
  import {adjustRing,snapRing} from '$lib/domain/radial';
- import {emptyLedger,foodLabels,undoTarget,redoTarget,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
+ import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
  import {dailyHistory,historyTrends} from '$lib/domain/history';
  import {plan} from '$lib/domain/planner';
@@ -12,6 +12,9 @@
  let error=$state('');
  let busy=$state(false);
  let queued=$state(0), blocked=$state(false);
+ let confirmed:Ledger=emptyLedger();
+ function preview(base:Ledger,request:Pending){return request.action?execute(base,request.action,request.eventId,request.at,request.expected):reverseEvent(base,request.reverse!,request.eventId,request.at,request.expected);}
+ function project(requests:Pending[]){ledger=requests.reduce(preview,confirmed);}
  let previousAngle:number|null=null, ringPosition=0;
  let day=$state('');
  let completeDays=$state<string[]>([]);
@@ -59,7 +62,7 @@
  let selected=$state(false);
  let ready=$state(false);
  let heldCount=$state(0);
- async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=ledger.revision)ledger=next;day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
+ async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){confirmed=next;project(await pending());}day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
  let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
  async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
  async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');completeDays=await res.json();}catch(e){error=String(e);}}
@@ -78,17 +81,17 @@
  if(busy||held)return;
  busy=true;
  try{const requests=await pending();queued=requests.length;blocked=false;
- for(const request of requests){ledger=await deliver(request);queued--;}
+ for(const request of requests){confirmed=await deliver(request);queued--;project(await pending());}
  await refresh();await loadHistory();
  }catch(e){blocked=e instanceof SyncConflict;error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
  }
- async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0])await removePending(requests[0].eventId);blocked=false;await flush();}
+ async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0]){for(const entry of requests)await removePending(entry.eventId);}queued=0;ledger=confirmed;blocked=false;await flush();}
  onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
-  if(!ready||busy||queued||blocked)return;busy=true;error='';
+  if(!ready||busy||blocked)return;busy=true;error='';
   const request:Pending={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
-  try{await enqueue(request);queued=1;ledger=await deliver(request);queued=0;}
+  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;const requests=await pending();for(const entry of requests){confirmed=await deliver(entry);queued--;project(await pending());}}
   catch(e){blocked=e instanceof SyncConflict;error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
   finally{busy=false;}
  }
@@ -125,7 +128,7 @@
 <main>
  <header><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if error}<p role="alert">{error}</p>{/if}
- {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard conflicting pending entry</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
+ {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
  {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
@@ -134,7 +137,7 @@
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
- <button class:ghost={!r} class="food" disabled={!ready||busy||queued>0} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
+ <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite">{glyph[category]}</span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
@@ -144,7 +147,7 @@
  <section><h2>Outstanding from earlier</h2><button onclick={()=>keyboardAdjust(r)}>{foodLabels[r.food.category]} · {localDay(r.servedAt,zone)}</button></section>
  {/each}
  {:else if tab==='Journal'}
- <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{t.days} days: {t.trend?t.trend.averageKcal.toFixed(1)+' kcal/day':'Insufficient reliable records'}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||queued>0||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||queued>0||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onclick={()=>keyboardAdjust(r)}>{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
+ <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{t.days} days: {t.trend?t.trend.averageKcal.toFixed(1)+' kcal/day':'Insufficient reliable records'}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button onclick={()=>keyboardAdjust(r)}>{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
  {:else if tab==='Care'}
  <section><h2>Upcoming care</h2>{#each [...care].filter(r=>r.dueAt&& !care.some(n=>n.id!==r.id&&n.kind===r.kind&&n.title===r.title&&Date.parse(n.at)>Date.parse(r.at))).sort((a,b)=>(a.dueAt??'').localeCompare(b.dueAt??'')) as r}<p><strong>{r.title}</strong><small>{r.dueAt&&Date.parse(r.dueAt)<Date.now()?'Overdue':'Due'} · {r.dueAt?new Date(r.dueAt).toLocaleString(undefined,{timeZone:zone}):''}</small>{#if r.repeatDays}<small>Repeats every {r.repeatDays} days</small><button onclick={()=>completeRecurring(r)}>Prepare next completed occurrence</button>{/if}</p>{:else}<p>No scheduled care entries.</p>{/each}</section>
  <section><h2>Care history</h2>{#each [...care].sort((a,b)=>b.at.localeCompare(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString()} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#if r.correctionReason}<small>Corrected: {r.correctionReason}</small>{/if}<button onclick={()=>editCare(r)}>Correct record</button>{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
