@@ -134,6 +134,30 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
   }
   return apply(state,{id:eventId,at,revision:state.revision+1,changes,fingerprint});
 }
+// Resolve reversal chains to their original event and effective parity.
+export function reversalState(state:Ledger){
+ const roots=new Map<string,string>(), active=new Map<string,boolean>(), latest=new Map<string,string>();
+ for(const e of state.events){
+  const root=e.reverses?roots.get(e.reverses):e.id;
+  if(!root)throw Error('Invalid reversal chain');
+  roots.set(e.id,root);active.set(root,e.reverses?!active.get(root):true);latest.set(root,e.id);
+ }
+ return {roots,active,latest};
+}
+export function undoTarget(state:Ledger):string|undefined{
+ const {active,latest}=reversalState(state);
+ const root=[...state.events].reverse().find(e=>!e.reverses&&active.get(e.id));
+ return root?latest.get(root.id):undefined;
+}
+export function redoTarget(state:Ledger):string|undefined{
+ const {roots,active,latest}=reversalState(state);
+ for(const e of [...state.events].reverse()){
+  if(!e.reverses)return undefined;
+  const root=roots.get(e.id)!;
+  if(!active.get(root)&&latest.get(root)===e.id)return e.id;
+ }
+ return undefined;
+}
 // Reverse a specific event only when no later effective event has touched
 // its affected records. Reversals are themselves reversible audit events.
 export function reverseEvent(state:Ledger,targetId:string,eventId:string,at:string,expected=state.revision):Ledger {
@@ -141,9 +165,13 @@ export function reverseEvent(state:Ledger,targetId:string,eventId:string,at:stri
   if(!prepare(state,eventId,at,expected,fingerprint)) return state;
   const target=state.events.find(e=>e.id===targetId);
   requireCondition(target,'Unknown event to reverse');
+  const {roots,active,latest}=reversalState(state);
+  const root=roots.get(target.id)!;
+  requireCondition(latest.get(root)===target.id,'Undo conflict: event already reversed');
+  const original=state.events.find(e=>e.id===root)!;
   for(const change of target.changes) {
-    const latest=[...state.events].reverse().find(e=>e.changes.some(c=>c.id===change.id));
-    requireCondition(latest?.id===target.id,'Undo conflict: serving changed after target event');
+    const later=state.events.some(e=>!e.reverses&&e.revision>original.revision&&active.get(e.id)&&e.changes.some(c=>c.id===change.id));
+    requireCondition(!later,'Undo conflict: serving changed after target event');
     requireCondition(canonical(state.records[change.id]??null)===canonical(change.after),'Undo conflict: state mismatch');
   }
   return apply(state,{id:eventId,at,revision:state.revision+1,reverses:target.id,fingerprint,
