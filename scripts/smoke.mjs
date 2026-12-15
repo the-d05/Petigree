@@ -1,5 +1,5 @@
-import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {spawn,spawnSync} from 'node:child_process';
+import {mkdtemp,rm,readFile,writeFile,copyFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
@@ -90,8 +90,31 @@ try{
  assert.equal(await new Promise((resolve,reject)=>{backup.once('error',reject);backup.once('exit',resolve);}),0);
  const {DatabaseSync}=await import('node:sqlite');const restored=new DatabaseSync(join(dir,'backup.sqlite'),{readOnly:true});try{assert.equal(restored.prepare("SELECT count(*) n FROM settings WHERE key='sessions'").get().n,0);
  assert.equal(restored.prepare('SELECT revision FROM ledger_state').get().revision,2);}finally{restored.close();}
+ const snapshotPath=join(dir,'backup.sqlite');
+ const snapshotBytes=await readFile(snapshotPath);
+ assert.equal((await stat(snapshotPath)).mode&0o777,0o600);
+ function refuseBackup(target,source=db){
+  const result=spawnSync(process.execPath,['scripts/backup.mjs',target],{env:{...process.env,PETIGREE_DB:source}});
+  assert.equal(result.status,1);
+  return result.stderr.toString();
+ }
+ assert.match(refuseBackup(snapshotPath),/EEXIST/);
+ const stale=join(dir,'stale.sqlite');
+ await writeFile(stale+'-wal','sentinel');
+ assert.match(refuseBackup(stale),/existing SQLite sidecars/);
+ await assert.rejects(stat(stale),{code:'ENOENT'});
+ assert.equal(await readFile(stale+'-wal','utf8'),'sentinel');
+ const futureDb=join(dir,'futureDb.sqlite');
+ await copyFile(snapshotPath,futureDb);
+ const newer=new DatabaseSync(futureDb);
+ newer.exec('PRAGMA user_version=2');
+ newer.close();
+ assert.match(refuseBackup(join(dir,'invalid.sqlite'),futureDb),/Unsupported Petigree backup schema/);
+ await assert.rejects(stat(join(dir,'invalid.sqlite')),{code:'ENOENT'});
+ const workingCopy=join(dir,'working.sqlite');
+ await copyFile(snapshotPath,workingCopy);
  const restoreOrigin='http://127.0.0.1:31989';
- const recovery=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31989',ORIGIN:restoreOrigin,PETIGREE_PASSWORD:password,PETIGREE_DB:join(dir,'backup.sqlite')},stdio:'inherit'});
+ const recovery=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31989',ORIGIN:restoreOrigin,PETIGREE_PASSWORD:password,PETIGREE_DB:workingCopy},stdio:'inherit'});
  try{
   let recovered=false,restoreCookie;
   for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:activeCookie},signal:AbortSignal.timeout(1000)});if(response.status===401){
@@ -100,7 +123,8 @@ try{
    const restoredLedger=await fetch(restoreOrigin+'/api/ledger',{headers:{cookie:restoreCookie}});
    assert.equal((await restoredLedger.json()).revision,2);recovered=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
   assert(recovered,'Restored service failed to start with expected revision');
-  const recoveredFile=await fetch(restoreOrigin+'/api/attachments/'+preserved.id,{headers:{cookie:restoreCookie}});
+  assert.deepEqual(await readFile(snapshotPath),snapshotBytes);
+ const recoveredFile=await fetch(restoreOrigin+'/api/attachments/'+preserved.id,{headers:{cookie:restoreCookie}});
   assert.equal(recoveredFile.status,200);
   const {createHash}=await import('node:crypto');
   assert.equal(createHash('sha256').update(Buffer.from(await recoveredFile.arrayBuffer())).digest('hex'),preserved.sha256);
