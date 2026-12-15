@@ -21,3 +21,6 @@ Use the separate Settings feeding privacy review only after all devices have syn
 
 ### Synthetic HTTPS regression
 After building, run `node scripts/https-smoke.mjs` on a test machine with OpenSSL. It creates a disposable certificate, local HTTPS streaming proxy and synthetic application database, verifies the HTTPS cookie and origin contract, limits body size and confirms a revoked session stops receiving event-stream revisions. It does not change a reverse proxy or systemd unit, and does not establish the real household proxy configuration. Never use the temporary test certificate in production.
+
+## Candidate handoff
+See release-candidate.md for the exact green application SHA and staged synthetic acceptance procedure. No real deployment or production data use until external gates and development dependency review are resolved. Do not copy node_modules from CI; build with the committed lock and install production-only dependencies for runtime.

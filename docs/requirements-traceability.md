@@ -6,7 +6,7 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 |---|---|---|---|
 | F01 | Four tabs, categories and meal constraints | V | +page.svelte, nutrition.ts; run 92 |
 | F02 | Offer, toggle undo, actual timestamp | V | feeding.ts, browser.mjs; run 92 |
-| F03 | Radial eighths, cancellation, accessible adjustment | P | Keyboard and touch pass. Full assistive technology review open |
+| F03 | Radial eighths, cancellation, accessible adjustment | P | Run 105 keyboard, actual SVG-centered pointer tests and Chromium AX tree pass. Full assistive speech review open |
 | F04 | Historical soft lock and deliberate correction | V | Journal and +page.svelte, browser.mjs verifies dismissed edit preserves revision, keyboard edits and deliberate hold each append once (local batch B1) |
 | F05 | Integer treats, no logging cap | V | feeding.ts, browser.mjs; run 92 |
 | F06 | Quantity conservation, unknown disposition, assumed finalization | V | feeding.ts, nutrition.ts; run 92 |
@@ -30,16 +30,16 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 | C03 | Care correction audit | V | care.ts, smoke.mjs; run 92 |
 | C04 | Private attachments and audited deletion | V | attachments.ts; run 89 |
 | C05 | Printable report, emergency summary, CSV/JSON | V | report routes; run 92 |
-| C06 | User-defined retention and private record deletion | V | Care correction chains, files, preview and confirmation. See retention.test.ts and retention-browser.mjs |
+| C06 | User-defined retention and private record deletion | V | All nine C06 criteria supported by hosted runs 99–105, including whole feeding history reset, stale preview, transaction and cross-device snapshot removal |
 | A01 | SvelteKit, TS, SQLite, Zod single service | V | package.json, store.ts; run 92 |
 | A02 | Transactional events, idempotency, revisions | V | store.ts, smoke.mjs; run 92 |
 | A03 | UTC/IANA, DST, receipt timestamps and skew validation | V | calendar.test.ts, store.ts and smoke.mjs verify DST, separate receipt and rejection of future events before mutation (local batch B1) |
 | A04 | SSE and multiple device consistency | V | browser.mjs; run 89 |
-| A05 | Offline queue, restart and explicit pending status | P | Offline recovery passed. Physical PWA install open |
-| A06 | Session authentication, CSRF, private scope | V | hooks.server.ts, smoke.mjs; run 89 |
+| A05 | Offline queue, restart and explicit pending status | P | Run 105 offline recovery, Chromium installability and cache scope pass. Physical PWA install open |
+| A06 | Session authentication, CSRF, private scope | V | Run 105 synthetic HTTPS, security headers, revoked stream, authorization and body limit pass |
 | A07 | Structured operational logging without private payloads | V | hooks.server.ts and smoke.mjs verify structured response logs with fixed fields and no credentials, paths or record contents (local batch B1) |
 | A08 | Backup restore, migration and upgrade safety | V | store.test.ts verifies populated version zero migration, reversal and audit count. smoke.mjs restores snapshot into fresh process (local batch B1) |
-| A09 | Dependency lock, CI and production audit | V | Hosted run 49624796441 passed on 60e69e85; subsequent candidate must be validated |
+| A09 | Dependency lock, CI and production audit | V | Exact application candidate c0e1dfd passed hosted run 49628676615 |
 | A10 | Generic original artwork and reduced motion | V | CatSprite/FoodSprite; run 92 |
 | A11 | No telemetry, no private data, single-pet scope | V | architecture and repository review |
 | E01 | Real HTTPS and LXC deployment acceptance | E | deployment.md; no deployment authorized |

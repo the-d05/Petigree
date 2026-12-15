@@ -24,3 +24,6 @@ CI success is not release approval. No deployment to the household has occurred.
 Offline restart is a deliberate trusted-device opt-in: local feeding records are accessible during network loss for up to 12 hours. Revocation cannot be observed until reconnection; no care documents or credentials are cached. Explicit logout removes the snapshot after pending records synchronize.
 
 Progress is measured by requirements-traceability.md and completion-backlog.md, not subjective percentages.
+
+## Current candidate supersedes historical outstanding entries
+Application candidate c0e1dfd73d1d2b888daf2b2eba13a9d6297d9e03 passed run 49628676615. 124/126 criteria supported by recorded evidence; remaining two require actual OS and assistive technology acceptance. See release-candidate.md for the pinned candidate and explicit handoff; the historic entries above are not the current backlog. No live use approved.

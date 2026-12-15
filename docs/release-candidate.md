@@ -1,0 +1,23 @@
+# Petigree release candidate RC1
+Date: 2026-12-15.
+Application SHA: `c0e1dfd73d1d2b888daf2b2eba13a9d6297d9e03`
+GitHub Actions: https://github.com/the-d05/Petigree/actions/runs/49628676615
+Status: application candidate verified by hosted CI; isolated acceptance only; production approval withheld.
+
+## Evidence
+- 124 of 126 software criteria verified (98.41%); 2 external-device checks still unverified within this inventory. Four separate household acceptance groups open. Optional groups not counted.
+- Svelte check: zero errors and warnings. Vitest: 75 tests, 15 files. Production build, API, security, TLS, database restore, browser, household, offline, retention, visual and production audit stages all passed.
+- Visual artifact: 16920299498, 45 screenshots at 1440×900, 800×1100, 360×800, downloaded SHA-256 67bb1fc3fc94be6111f98b83f22e0f413a6229a854d40506089c47fd0cd1717d. Reviewed contact sheets and preceding full-size corrected mobile dialog. Artifact availability is time-limited; scripts reproduce it.
+- Production audit zero findings. Browser tooling install reported seven findings in the broader dependency graph; review full audit and remediation separately before promotion.
+- No real household data or physical acceptance. No independent subagent review.
+
+## External acceptance protocol
+Run only on an authorized disposable synthetic instance. Record date, device/OS/browser, candidate SHA, pass/fail, reproduction and evidence for every item. Do not substitute simulator results for physical checks.
+
+1. E01: install from the exact candidate in isolated unprivileged LXC with HTTPS reverse proxy and systemd. Test health, HTTP rejection, secure cookies, origin, 6 MiB limit, SSE, restart, restricted file permissions. Verify installation and launch using the actual intended browser/OS (A05.04).
+2. E02: on actual portrait tablet, record offer, toggle undo, hold, drag at all eight intervals, release, cancellation by scroll, correction, integer treats, dry top-up, rollover and offline restart. Confirm no duplicate commits; test a second device. With actual screen reader (F03.07), confirm spoken name, current value, instructions, focus return, Escape/cancel and no accidental save. Navigate all Settings groups and preview destructive actions without applying to real data.
+3. E03: owner supplies real food-label measurements and approved nutritional reference; verify setup in a synthetic profile first. Do not prescribe a clinical target.
+4. E04: owner approves backup duration and trusted device list. Restore a synthetic snapshot in isolation and verify hashes, revocation, generation and deletion audit. An older backup may contain deleted records; never restore it directly over live data. Clear stale local copies before reconnecting.
+
+## Promotion and rollback
+Confirm green CI on the promoted source, no unresolved security or data integrity defects, all external evidence, owner authorization, backup/restore and rollback. Do not deploy, merge or modify real infrastructure by default. Preserve the original database and sidecars when rehearsing a migration. Stop and isolate a failed instance; restore only a reviewed compatible backup in a fresh directory. Documentation commits may record evidence without modifying the pinned application tree.
