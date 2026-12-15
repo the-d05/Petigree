@@ -15,12 +15,12 @@ export const handle:Handle=async({event,resolve})=>{
  if(!basic&&!validSession(token,secret))return new Response('Authentication required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Petigree", charset="UTF-8"'}});
  if(!['GET','HEAD','OPTIONS'].includes(event.request.method)&&event.request.headers.get('origin')!==event.url.origin)return new Response('Invalid origin',{status:403});
  if(event.url.pathname==='/api/session/logout'&&event.request.method==='POST'){
-  revokeSession(token);event.cookies.delete('petigree_session',{path:'/'});return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+  revokeSession(token);return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});
  }
  if(event.url.pathname==='/api/session/login'&&event.request.method==='POST'){
   if(!basic)return new Response('Credentials required',{status:401});
-  revokeSession(token);event.cookies.set('petigree_session',createSession(secret),{path:'/',httpOnly:true,sameSite:'strict',secure:event.url.protocol==='https:',maxAge:sessionMaxAge});
-  return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+  revokeSession(token);const issued=createSession(secret);
+  return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session='+issued+'; Path=/; Max-Age='+sessionMaxAge+'; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});
  }
  const response=await resolve(event);
  response.headers.set('Cache-Control','no-store');
