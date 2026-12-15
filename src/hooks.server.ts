@@ -1,7 +1,8 @@
 import type {Handle} from '@sveltejs/kit';
 import {env} from '$env/dynamic/private';
 import {createHash,timingSafeEqual} from 'node:crypto';
-// Initial single-household access gate. Require HTTPS in deployment.
+import {createSession,validSession,revokeSession,sessionMaxAge} from '$lib/server/session';
+// Single household access gate. HTTPS is required outside loopback testing.
 export const handle:Handle=async({event,resolve})=>{
  if(event.url.pathname==='/api/health')return resolve(event);
  const secret=env.PETIGREE_PASSWORD;
@@ -9,8 +10,18 @@ export const handle:Handle=async({event,resolve})=>{
  const supplied=event.request.headers.get('authorization')||'';
  const expected='Basic '+Buffer.from('petigree:'+secret).toString('base64');
  const a=createHash('sha256').update(supplied).digest(),b=createHash('sha256').update(expected).digest();
- if(!timingSafeEqual(a,b))return new Response('Authentication required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Petigree", charset="UTF-8"'}});
+ const token=event.cookies.get('petigree_session');
+ const basic=timingSafeEqual(a,b);
+ if(!basic&&!validSession(token,secret))return new Response('Authentication required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Petigree", charset="UTF-8"'}});
  if(!['GET','HEAD','OPTIONS'].includes(event.request.method)&&event.request.headers.get('origin')!==event.url.origin)return new Response('Invalid origin',{status:403});
+ if(event.url.pathname==='/api/session/logout'&&event.request.method==='POST'){
+  revokeSession(token);event.cookies.delete('petigree_session',{path:'/'});return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+ }
+ if(event.url.pathname==='/api/session/login'&&event.request.method==='POST'){
+  if(!basic)return new Response('Credentials required',{status:401});
+  revokeSession(token);event.cookies.set('petigree_session',createSession(secret),{path:'/',httpOnly:true,sameSite:'strict',secure:event.url.protocol==='https:',maxAge:sessionMaxAge});
+  return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+ }
  const response=await resolve(event);
  response.headers.set('Cache-Control','no-store');
  response.headers.set('X-Content-Type-Options','nosniff');
