@@ -20,3 +20,28 @@ it('excludes already served meal categories and reserves offered energy',()=>{
  expect(p.items.some(i=>i.meal==='breakfast'&&i.category==='pate')).toBe(false);
  expect(p.kcal).toBe(32+p.items.reduce((sum,i)=>sum+foods[i.category].kcalPerServing!*i.quantity,0));
 });
+
+describe('protected limits and stability',()=>{
+ const input={foods,target:{min:138,max:155},day:'2026-01-08',history:[],treatLimit:20};
+ it('rejects impossible protected routines instead of silently exceeding a product limit',()=>{
+  for(const category of ['chase','pate','dry'] as const){
+   const result=plan({...input,foods:{...foods,[category]:{...foods[category],dailyLimit:0}}});
+   expect(result.feasible).toBe(false);
+   expect(result.items).toEqual([]);
+   expect(result.reasons.join(' ')).toContain('limit');
+  }
+ });
+ it('reserves previous offers across versions even when discarded',()=>{
+  const served=[{id:'a',meal:'bonus' as const,food:{...foods.chase,id:'old'},servedAt:'2026-01-08T04:00:00Z',offered:4,discarded:4,consumed:0}];
+  const result=plan({...input,served,foods:{...foods,chase:{...foods.chase,dailyLimit:6},lickable:{...foods.lickable,dailyLimit:0}}});
+  expect(result.feasible).toBe(true);
+  expect(result.items.filter(i=>i.category==='chase').map(i=>i.quantity)).toEqual([1,1]);
+  expect(result.items.some(i=>i.category==='lickable')).toBe(false);
+ });
+ it('preserves compatible plans deterministically without overriding new limits',()=>{
+  const previous=plan({...input,treatLimit:4}).items;
+  expect(plan(input).items).not.toEqual(previous);
+  expect(plan({...input,previous}).items).toEqual(previous);
+  expect(plan({...input,previous,treatLimit:2}).items).toEqual(plan({...input,treatLimit:2}).items);
+ });
+});

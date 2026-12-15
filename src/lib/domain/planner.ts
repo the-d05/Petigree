@@ -2,7 +2,8 @@ import type {Category,FoodVersion,Meal,DailyTotal,Serving} from './nutrition';
 import {previousDays} from './calendar';
 export interface PlanItem { meal: Meal; category: Category; quantity: number }
 export interface PlanInput {
-  foods: Record<Category,FoodVersion>;
+  foods: Record<Category,FoodVersion & {dailyLimit?:number}>;
+  previous?: readonly PlanItem[];
   target: {min:number;max:number} | null;
   history: readonly DailyTotal[];
   day: string;
@@ -17,7 +18,7 @@ export function plan(input:PlanInput):PlanResult {
   const served=input.served??[];
   const remaining=(items:PlanItem[])=>items.filter(item=>!input.elapsedMeals?.includes(item.meal)&&!served.some(r=>r.meal===item.meal&&r.food.category===item.category));
   if (!target || !Number.isFinite(target.min) || !Number.isFinite(target.max) || target.min<=0 || target.max<target.min || Object.values(foods).some(f=>!f.verified||f.kcalPerServing===null||!Number.isFinite(f.kcalPerServing)||f.kcalPerServing<0||f.adequacy==='unknown')) {
-    return {items:remaining(core),kcal:null,supplementalFraction:null,feasible:false,reasons:['Planning disabled: verify food profiles and nutritional reference. Core routine shown, not a nutritional prescription.']};
+    return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Planning disabled: verify food profiles and nutritional reference. No nutritional suggestions available.']};
   }
   const expected=previousDays(input.day,7);
   const recent=expected.map(d=>input.history.find(h=>h.day===d));
@@ -29,29 +30,45 @@ export function plan(input:PlanInput):PlanResult {
   }
   const reserved=served.reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
   const reservedSupplemental=served.filter(r=>r.food.adequacy==='supplemental').reduce((sum,r)=>sum+(r.offered-r.discarded)*r.food.kcalPerServing!,0);
-  const servedTreats=served.filter(r=>r.food.category==='chase').reduce((sum,r)=>sum+r.offered,0);
+  // Reserve all offers across product revisions, including Bonus. Discards do not renew limits.
+  const categories=Object.keys(foods) as Category[];
+  const capacity=(category:Category)=>{
+    const limit=Math.min(foods[category].dailyLimit??Infinity,category==='chase'?treatLimit:Infinity);
+    return limit-served.filter(r=>r.food.category===category).reduce((n,r)=>n+r.offered,0);
+  };
+  const available=new Map(categories.map(c=>[c,capacity(c)]));
+  const sessions=remaining((['lunch','dinner'] as const).map(meal=>({meal,category:'chase',quantity:1})));
+  const protectedItems=[...remaining(core),...sessions];
+  const fits=(items:PlanItem[])=>categories.every(c=>items.filter(i=>i.category===c).reduce((n,i)=>n+i.quantity,0)<=available.get(c)!);
+  if(!fits(protectedItems))return {items:[],kcal:null,supplementalFraction:null,feasible:false,
+    reasons:['Daily product or treat limit conflicts with past offers or protected meals and play sessions. Review limits and food choices. Recording remains available.']};
+  const prior=remaining([...(input.previous??[])]);
+  const delta=(items:PlanItem[],other:PlanItem[])=>items.filter(i=>!other.some(j=>j.category===i.category&&j.meal===i.meal&&i.quantity===j.quantity)).length;
   let best:PlanResult|null=null,score=Infinity;
-  for(let treats=2;treats<=treatLimit;treats++){
+  const maximum=sessions.length?Math.floor(available.get('chase')!):0;
+  for(let treats=sessions.length;treats<=maximum;treats++){
     for(let mask=0;mask<8;mask++){
       for(const fourth of [null,'pate','dry','lickable'] as const){
-        const items=[...core,{meal:'lunch',category:'chase',quantity:Math.ceil(treats/2)},{meal:'dinner',category:'chase',quantity:Math.floor(treats/2)}] as PlanItem[];
+        const items=[...core,...sessions.map((item,index)=>({...item,quantity:Math.floor((treats+index)/sessions.length)}))];
         (['breakfast','lunch','dinner'] as const).forEach((meal,i)=>{if(mask&(1<<i))items.push({meal,category:'lickable',quantity:1});});
         if(fourth)items.push({meal:'fourth',category:fourth,quantity:1});
         const future=remaining(items);
-        const futureTreats=future.filter(i=>i.category==='chase').reduce((sum,i)=>sum+i.quantity,0);
-        if(futureTreats>Math.max(0,treatLimit-servedTreats)&&futureTreats>future.filter(i=>i.category==='chase').length)continue;
+        if(!fits(future))continue;
+        const changes=prior.length?delta(future,prior)+delta(prior,future):0;
         let kcal=reserved,supplemental=reservedSupplemental;
         for(const item of future){const f=foods[item.category];const energy=f.kcalPerServing!*item.quantity;kcal+=energy;if(f.adequacy==='supplemental')supplemental+=energy;}
         const fraction=kcal>0?supplemental/kcal:1;
         const excess=Math.max(0,kcal-target.max),deficit=Math.max(0,target.min-kcal);
         const supplementalExcess=Math.max(0,supplemental-Math.min(kcal,target.min)*.1);
         // Cap supplemental budget at the minimum reference energy: adding complete food above that reference cannot improve the composition score.
-        const rank=(excess+deficit)*1000+supplementalExcess*1000+(historyRatio!==null&&historyRatio>.1?supplemental*.5:0)-futureTreats*.15+Math.max(0,kcal-target.min)*.01+(fourth?1:0)+(fourth==='dry'?1:0);
-        if(rank<score){score=rank;best={items:future,kcal,supplementalFraction:fraction,feasible:excess===0&&deficit===0&&supplementalExcess<1e-9&&servedTreats+futureTreats<=treatLimit,reasons:[]};}
+        const feasible=excess===0&&deficit===0&&supplementalExcess<1e-9;
+        const rank=changes*2+(excess+deficit)*1000+supplementalExcess*1000+(historyRatio!==null&&historyRatio>.1?supplemental*.5:0)-treats*.15+Math.max(0,kcal-target.min)*.01+future.filter(i=>i.meal==='fourth').reduce((n,i)=>n+(i.category==='dry'?2:1),0);
+        if(!best||(feasible&&!best.feasible)||(feasible===best.feasible&&rank<score)){score=rank;best={items:future,kcal,supplementalFraction:fraction,feasible,reasons:[]};}
       }
     }
   }
-  if(!best)return {items:remaining(core),kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
+  if(!best)return {items:[],kcal:null,supplementalFraction:null,feasible:false,reasons:['Treat limit conflicts with two protected enrichment opportunities. Review configuration.']};
+  if(prior.length)best.reasons.push('Prefers fewer changes to the previous plan among compatible options.');
   if(served.length)best.reasons.push('Previously offered food less documented discards is reserved conservatively; suggestions omit already served meal/category pairs.');
   best.reasons.push('Preserves remaining primary meals and enrichment opportunities; elapsed meals are not reassigned.');
   if(historyRatio!==null&&historyRatio>.1)best.reasons.push('Reliable recent supplemental intake exceeds the configured 10% guideline; prioritizes composition without increasing energy to dilute supplemental intake.');

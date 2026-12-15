@@ -41,8 +41,8 @@ try{
  assert.equal((await post({...event,eventId:randomUUID()})).status,409);
  const csv=await request('/api/export/csv');assert.equal(csv.status,200);assert.match(await csv.text(),/synthetic/);
  assert.equal((await fetch(origin+'/api/export/csv')).status,401);
- const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);
- const report=await request('/report');assert.equal(report.status,200);const html=await report.text();assert.match(html,/Synthetic report entry/);assert.match(html,/&lt;script&gt;unsafe/);assert(!html.includes('<script>unsafe'));
+ const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',observation:{foodWaterMl:0,participation:'none'},notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);
+ const report=await request('/report');assert.equal(report.status,200);const html=await report.text();assert.match(html,/Synthetic report entry/);assert.match(html,/Estimated food moisture: 0 mL/);assert.match(html,/participation: none/);assert.match(html,/&lt;script&gt;unsafe/);assert(!html.includes('<script>unsafe'));
  assert.match(html,/Not logged/);assert.match(html,/365 days: Insufficient reliable records/);assert.equal((await fetch(origin+'/report')).status,401);
  const emergency=await request('/report/emergency');assert.equal(emergency.status,200);assert.match(await emergency.text(),/Not a current medication list/);assert.equal((await fetch(origin+'/report/emergency')).status,401);
  const original=(await care.json())[0];
@@ -64,9 +64,9 @@ try{
  const updateProfile=body=>request('/api/profile',{method:'PUT',body:JSON.stringify(body)});
  assert.equal((await updateProfile({...originalProfile,target:{min:180,max:210}})).status,400);
  assert.equal((await updateProfile({...originalProfile,mealWindows:{...originalProfile.mealWindows,breakfast:{start:'08:00',end:'07:00'}}})).status,400);
- const configured={...originalProfile,mealWindows:{...originalProfile.mealWindows,breakfast:{start:'04:00',end:'07:00'}},target:{min:180,max:210,source:'Synthetic owner reference'},foods:{...originalProfile.foods,pate:{...originalProfile.foods.pate,name:'Synthetic product version'}}};
+ const configured={...originalProfile,mealWindows:{...originalProfile.mealWindows,breakfast:{start:'04:00',end:'07:00'}},target:{min:180,max:210,source:'Synthetic owner reference'},foods:{...originalProfile.foods,pate:{...originalProfile.foods.pate,name:'Synthetic product version',sampleGrams:12,sampleCount:3,servingGrams:4,dailyLimit:5}}};
  const configuredResponse=await updateProfile(configured);assert.equal(configuredResponse.status,200);
- const revised=await configuredResponse.json();assert.equal(revised.mealWindows.breakfast.end,'07:00');assert.notEqual(revised.foods.pate.id,originalProfile.foods.pate.id);
+ const revised=await configuredResponse.json();assert.equal(revised.mealWindows.breakfast.end,'07:00');assert.equal(revised.foods.pate.servingGrams,4);assert.equal(revised.foods.pate.dailyLimit,5);assert.notEqual(revised.foods.pate.id,originalProfile.foods.pate.id);
  const profileArchive=await (await request('/api/export')).json();assert(profileArchive.productHistory.some(v=>v.product.id===originalProfile.foods.pate.id));assert(profileArchive.productHistory.some(v=>v.product.id===revised.foods.pate.id));
  const deletion=await request('/api/attachments/'+attachment.id,{method:'DELETE',body:JSON.stringify({reason:'Synthetic retention test'})});assert.equal(deletion.status,204);
  assert.equal((await request('/api/attachments/'+attachment.id)).status,404);

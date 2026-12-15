@@ -4,7 +4,7 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 |---|---|---|---|
 | F01 | Four tabs, categories and meal constraints | V | +page.svelte, nutrition.ts; run 92 |
 | F02 | Offer, toggle undo, actual timestamp | V | feeding.ts, browser.mjs; run 92 |
-| F03 | Radial eighths, cancellation, accessible adjustment | P | radial.ts, +page.svelte; touch cancel run 89; mouse drag verified locally, touch scroll and drag pending |
+| F03 | Radial eighths, cancellation, accessible adjustment | V | browser.mjs verifies touch scroll preserves revision, cancel dismisses and drag records one half portion. radial.test.ts covers eighths (B2) |
 | F04 | Historical soft lock and deliberate correction | V | Journal and +page.svelte, browser.mjs verifies dismissed edit preserves revision, keyboard edits and deliberate hold each append once (local batch B1) |
 | F05 | Integer treats, no logging cap | V | feeding.ts, browser.mjs; run 92 |
 | F06 | Quantity conservation, unknown disposition, assumed finalization | V | feeding.ts, nutrition.ts; run 92 |
@@ -13,18 +13,18 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 | F09 | Configurable informational meal windows | V | meal-windows.test.ts verifies boundaries, overlap rejection and unrestricted Bonus (local batch B1) |
 | N01 | Verified nutritional reference and provenance | V | profile.ts, smoke.mjs; run 85 |
 | N02 | Product versions and serving snapshots | V | profile.ts, feeding.ts; run 85 |
-| N03 | Expanded product metadata and calibration | P | profile.ts; additional fields and calibration pending |
-| N04 | Deterministic whole-portion planning, protected routine | P | planner.ts; protected enrichment and limits need review |
+| N03 | Expanded product metadata and calibration | V | ProductDetails.svelte and product.ts. product.test.ts rejects inconsistent samples. smoke.mjs persists weights and limits with version history (B2) |
+| N04 | Deterministic whole-portion planning, protected routine | V | planner.test.ts verifies whole-unit protected routine and suppresses incompatible plans (B2) |
 | N05 | Conservative supplemental composition, no calorie debt | V | planner.ts; run 92 |
 | N06 | Observed/assumed/projected totals, unknown energy | V | nutrition.ts; run 92 |
 | N07 | Reliable rolling 3/7/14/30/90 trends | V | history.ts; run 92 |
 | N08 | Persistent plan snapshots and future-only replanning | V | plan-store.ts; run 87 |
-| N09 | Stable plan preference and product-specific limits | P | planner.ts; stability penalty pending |
-| J01 | Chronological event diary | P | Journal; event audit presentation incomplete |
+| N09 | Stable plan preference and product-specific limits | V | plan-store.ts and planner.test.ts verify same-day stability preference and limits across versions (B2) |
+| J01 | Chronological event diary | V | diary.ts and diary.test.ts order active care and feeding changes by local date, retain reversal references and quantities (B2) |
 | J02 | 7/30/90/365-day summaries and coverage | V | history.test.ts and smoke.mjs verify annual coverage across leap day, incomplete periods and printable report (local batch B1) |
-| J03 | Appetite, preference, moisture and enrichment | P | observation records; structured metrics incomplete |
+| J03 | Appetite, preference, moisture and enrichment | V | observation.ts and care.test.ts distinguish missing from zero, reject invalid values. smoke.mjs checks report (B2) |
 | C01 | Vet, vaccine, grooming, weight and BCS | V | care.ts; run 92 |
-| C02 | Medication and recurrence without invented instructions | P | care.ts; duplicate and recurrence tests incomplete |
+| C02 | Medication and recurrence without invented instructions | V | care.test.ts verifies duplicate confirmation bound to prior record, DST gaps, folds and calendar recurrence (B2) |
 | C03 | Care correction audit | V | care.ts, smoke.mjs; run 92 |
 | C04 | Private attachments and audited deletion | V | attachments.ts; run 89 |
 | C05 | Printable report, emergency summary, CSV/JSON | V | report routes; run 92 |
@@ -52,3 +52,9 @@ Use native node:sqlite rather than Drizzle for the single-service schema; no new
 Node 24, Playwright 1.56.1 with Chromium 141. Svelte check clean, 50 tests passed, production build, smoke, browser and production audit passed. Hosted CI is independent. Software coverage 30/38. External gates remain open.
 
 A five minute forward allowance tolerates minor device clock differences. Older captures remain valid for offline replay. Use one server receipt instant for checking and persistence. Operational logs deliberately omit route details and error text to keep household data private. Finalized servings accept deliberate hold or a confirmed accessible edit. Annual summaries use the previous 365 local dates, excluding today, and withhold averages for incomplete periods.
+## Local batch B2, 2026-12-15
+37 of 38 software rows verified. Node 24, 59 tests across 11 suites, clean Svelte check, production build, smoke with backup restoration and Chromium 141 Playwright passed. Physical acceptance and hosted CI remain separate. New care and product forms still need dedicated browser coverage.
+
+The diary shows the active care version at the original occurrence time. Prior care versions remain in the audit export. Food moisture is an optional manual estimate, separate from drinking water. Duplicate warnings use the normalized medication title within 24 hours, including across midnight. This is a recording heuristic only. Recurrence uses local calendar days and requires review for ambiguous or nonexistent wall times.
+
+Planner version 2 reserves offered quantities across product versions and Bonus for daily limits. Discarding does not restore the offer allowance. Protected meals and play sessions take precedence over optional suggestions. Feasible plans outrank infeasible ones. Among comparable plans each added or removed future item costs two score points to discourage churn. Logging stays unrestricted.

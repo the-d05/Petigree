@@ -101,6 +101,26 @@ try{
   await tablet.getByRole('group',{name:'Consumption adjustment'}).waitFor({state:'detached'});
   const after=await (await other.request.get(origin+'/api/ledger')).json();
   assert.equal(after.revision,synced.revision+1);
+  const touch=(type,point)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
+  const center=async()=>{await button.evaluate(el=>el.scrollIntoView({block:'center'}));const b=await button.boundingBox();return {x:b.x+b.width/2,y:b.y+b.height/2};};
+  const start=await center();
+  const scrollY=await tablet.evaluate(()=>window.scrollY);
+  await touch('touchStart',start);
+  for(let i=1;i<=5;i++)await touch('touchMove',{x:start.x,y:start.y+16*i});
+  await touch('touchEnd');
+  await tablet.waitForTimeout(550);
+  assert.notEqual(await tablet.evaluate(()=>window.scrollY),scrollY);
+  assert.equal((await (await other.request.get(origin+'/api/ledger')).json()).revision,after.revision);
+  await touch('touchStart',await center());
+  const ring=tablet.getByRole('group',{name:'Consumption adjustment'});
+  await ring.waitFor({timeout:3000});
+  const b=await ring.boundingBox();
+  await touch('touchMove',{x:b.x+b.width/2,y:b.y+b.height/2+70});
+  await touch('touchEnd');
+  await button.getByText('50% observed').waitFor({timeout:3000});
+  const dragged=await (await other.request.get(origin+'/api/ledger')).json();
+  assert.equal(dragged.revision,after.revision+1);
+  await page.locator("section").filter({has:page.getByRole("heading",{name:"Fourth Meal",exact:true})}).getByText("50% observed").waitFor({timeout:10000});
   await page.getByRole('button',{name:'Journal',exact:true}).click();
   const previous=page.getByRole('button',{name:/Finalized.*Paté.*0[.]5/}).first();
   let warning='';
@@ -108,7 +128,7 @@ try{
   await previous.click();
   assert.match(warning,/Correct finalized Paté/);
   assert.equal(await page.getByRole('group',{name:'Consumption adjustment'}).count(),0);
-  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,after.revision);
+  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,dragged.revision);
   page.once('dialog',dialog=>dialog.accept());
   await previous.press('Enter');
   await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('6');
@@ -122,7 +142,7 @@ try{
   await page.mouse.move(bounds.x+bounds.width/2+70,bounds.y+bounds.height/2);
   await page.mouse.up();
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]25/}).first().waitFor({timeout:3000});
-  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,after.revision+2);
+  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,dragged.revision+2);
  }finally{await other.close();}
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');

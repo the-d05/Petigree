@@ -1,11 +1,7 @@
 # Prioritized completion backlog
 
-B1 closed F04, F09, J02, A03, A07 and A08. See requirements-traceability.md for evidence.
+B2 verified F03, N03, N04, N09, J01, J03 and C02. See requirements-traceability.md.
 
-1. F03. Extend browser.mjs touch cancellation coverage. Scrolling before hold must leave revision unchanged. A held touch drag must commit exactly one snapped observation.
-2. N03. Store versioned label fields and measured sample calibration. Verify edits preserve historical serving snapshots and reject invalid measurements.
-3. N04 and N09 depend on N03. Test deterministic whole portions, protected enrichment, product limits and stability against prior plans. Never restrict actual logging.
-4. J01 and J03. Show chronological events including reversals and structured observations. Test missing values separately from negative observations.
-5. C02. Warn about duplicate medication entries and verify recurrence across date and timezone boundaries without recommending doses.
-6. C06. Test retention and deletion across private records and attachments. Use E04 before applying household policy.
-7. Release after clean hosted CI, full matrix reconciliation and E01 through E04 evidence. Keep physical acceptance separate from simulated browser results.
+1. C06, release blocker. Map primary records, corrections, dependencies, attachments, exports, snapshots, local queues and backups. Provide user-configurable retention with no automatic expiry by default. Show a read-only preview and require deliberate confirmation for destructive actions. Test stale previews, interrupted writes, conflicts, retries, orphan prevention and restore behavior with synthetic data. Document limits for existing backups. Household policy requires E04 before live application.
+2. Regression coverage. Exercise product calibration and version changes, structured observations and duplicate medication confirmation end to end. Verify active and historical records after edits, export, restart and recovery.
+3. Release verification. Reconcile every baseline clause against code and tests, reopen gaps, verify hosted CI for the exact candidate and repeat populated migration and restore checks. Separate simulated device results from E01 through E04. No deployment or private data changes during verification.
