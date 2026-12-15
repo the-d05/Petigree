@@ -39,6 +39,13 @@ try{
  const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);
  const report=await request('/report');assert.equal(report.status,200);const html=await report.text();assert.match(html,/Synthetic report entry/);assert.match(html,/&lt;script&gt;unsafe/);assert(!html.includes('<script>unsafe'));
  assert.match(html,/Not logged/);assert.equal((await fetch(origin+'/report')).status,401);
+ const original=(await care.json())[0];
+ const correction={...original,id:randomUUID(),supersedes:original.id,correctionReason:'Synthetic transcription correction',notes:'Corrected note'};
+ const correct=body=>request('/api/care',{method:'POST',body:JSON.stringify(body)});
+ const corrected=await correct(correction);assert.equal(corrected.status,200);assert.equal((await corrected.json())[0].id,correction.id);
+ assert.equal((await correct(correction)).status,200);
+ assert.equal((await correct({...correction,id:randomUUID()})).status,400);
+ const exported=await (await request('/api/export')).json();assert.equal(exported.care.length,1);assert.equal(exported.careAudit.length,2);assert.equal(exported.careAudit[0].id,original.id);
  const undo=await post({eventId:randomUUID(),at:new Date().toISOString(),expected:1,reverse:event.eventId});
  assert.equal(undo.status,200);assert.equal(Object.keys((await undo.json()).records).length,0);
  const stream=await request('/api/ledger/stream');assert.equal(stream.status,200);const reader=stream.body.getReader();const chunk=await reader.read();assert.match(new TextDecoder().decode(chunk.value),/"revision":2/);await reader.cancel();
@@ -51,7 +58,7 @@ try{
   let recovered=false;
   for(let i=0;i<40;i++){try{const response=await fetch(restoreOrigin+'/api/ledger',{headers:{authorization},signal:AbortSignal.timeout(1000)});if(response.ok){assert.equal((await response.json()).revision,2);recovered=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
   assert(recovered,'Restored service failed to start with expected revision');
-  const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{authorization}});assert.equal((await restoredCare.json())[0].title,'Synthetic report entry');
+  const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{authorization}});assert.equal((await restoredCare.json())[0].id,correction.id);
  }finally{recovery.kill();await new Promise(r=>{if(recovery.exitCode!==null||recovery.signalCode!==null)r();else recovery.once('exit',r);});}
  console.log('Production smoke, private exports and fresh-service restore checks passed');
 }finally{child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});await rm(dir,{recursive:true,force:true});}
