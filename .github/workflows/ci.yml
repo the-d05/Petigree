@@ -23,6 +23,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node scripts/smoke.mjs
+      - run: node scripts/https-smoke.mjs
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/browser.mjs

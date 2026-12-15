@@ -1,6 +1,9 @@
 import type {RequestHandler} from './$types';
 import {database} from '$lib/server/db';
-export const GET:RequestHandler=({request})=>{
+import {env} from '$env/dynamic/private';
+import {validSession} from '$lib/server/session';
+export const GET:RequestHandler=({request,cookies})=>{
+ const token=cookies.get('petigree_session');
  const encoder=new TextEncoder();
  let timer:ReturnType<typeof setInterval>|undefined;
  let cleanup=()=>{};
@@ -10,6 +13,7 @@ export const GET:RequestHandler=({request})=>{
    const stop=()=>{if(closed)return;closed=true;clearInterval(timer);request.signal.removeEventListener('abort',stop);try{controller.close();}catch{}};
    cleanup=stop;
    const tick=()=>{if(closed)return;try{
+    if(!env.PETIGREE_PASSWORD||!validSession(token,env.PETIGREE_PASSWORD)){stop();return;}
     const revision=database().read().revision;
     if(revision!==previous){controller.enqueue(encoder.encode('data: '+JSON.stringify({revision})+'\n\n'));previous=revision;}
     else controller.enqueue(encoder.encode(': heartbeat\n\n'));

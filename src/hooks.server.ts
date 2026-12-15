@@ -31,14 +31,7 @@ const authorize:Handle=async({event,resolve})=>{
   revokeSession(token);const issued=createSession(secret);
   return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session='+issued+'; Path=/; Max-Age='+sessionMaxAge+'; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});
  }
- const response=await resolve(event);
- response.headers.set('Cache-Control','no-store');
- response.headers.set('X-Content-Type-Options','nosniff');
- response.headers.set('X-Frame-Options','DENY');
- response.headers.set('Referrer-Policy','no-referrer');
- response.headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');
- if(event.url.protocol==='https:')response.headers.set('Strict-Transport-Security','max-age=31536000');
- return response;
+ return resolve(event);
 };
 
 // Never serialize the request, URL, route parameters, identity or error.
@@ -48,7 +41,15 @@ export const handle:Handle=async input=>{
  try{
   const response=await authorize(input);
   status=response.status;
-  return response;
+  // Apply to successful responses, redirects, login/logout and denied requests alike.
+  const headers=new Headers(response.headers);
+  headers.set('Cache-Control','no-store');
+  headers.set('X-Content-Type-Options','nosniff');
+  headers.set('X-Frame-Options','DENY');
+  headers.set('Referrer-Policy','no-referrer');
+  headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  if(input.event.url.protocol==='https:')headers.set('Strict-Transport-Security','max-age=31536000');
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
  }finally{
   console.info(JSON.stringify({
    event:'http_request',time:new Date().toISOString(),
