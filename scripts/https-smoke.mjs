@@ -60,7 +60,8 @@ try{
  assert.equal(foreign.status,403);security(foreign);
  const excessive=Buffer.alloc(6*1024*1024+1,32);
  const oversized=await request('/api/ledger',{method:'POST',headers:{...auth,'content-type':'application/json','content-length':excessive.length},body:excessive});
- assert.equal(oversized.status,413);
+ assert.equal(oversized.status,413);security(oversized);
+ assert.equal(JSON.parse((await request('/api/ledger',{headers:auth})).body).revision,0);
  const sse=await request('/api/ledger/stream',{headers:auth,stream:true});assert.equal(sse.statusCode,200);
  assert.equal(sse.headers['x-accel-buffering'],'no');assert.match(sse.headers['content-type'],/text\/event-stream/);
  const first=await new Promise((resolve,reject)=>{sse.once('data',resolve);sse.once('error',reject);});assert.match(first.toString(),/"revision":0/);

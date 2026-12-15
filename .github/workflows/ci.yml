@@ -23,7 +23,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node scripts/smoke.mjs
-      - run: node scripts/https-smoke.mjs
+      - name: Synthetic HTTPS deployment regression
+        id: tls
+        run: node scripts/https-smoke.mjs
+        continue-on-error: true
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/browser.mjs
@@ -40,3 +43,6 @@ jobs:
           retention-days: 7
       - run: npm audit --omit=dev --json
         if: always()
+      - name: Enforce HTTPS regression result
+        if: always()
+        run: test '${{ steps.tls.outcome }}' = success

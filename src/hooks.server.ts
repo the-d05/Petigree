@@ -9,6 +9,9 @@ function throttled(){const cutoff=Date.now()-interval;while(failures.length&&fai
 // Single household access gate. HTTPS is required outside loopback testing.
 const authorize:Handle=async({event,resolve})=>{
  if(event.url.pathname==='/api/health')return resolve(event);
+ // Reject declared oversized bodies before parsing; the adapter also bounds streaming bodies.
+ const length=event.request.headers.get('content-length');
+ if(length!==null&&Number(length)>6*1024*1024)return new Response('Request body too large',{status:413});
  // Public empty application shell contains no server-side household data.
  if(event.url.pathname==='/offline-shell'&&event.request.method==='GET')return resolve(event);
  const secret=env.PETIGREE_PASSWORD;

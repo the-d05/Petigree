@@ -1,4 +1,4 @@
-import {json} from '@sveltejs/kit';
+import {json,isHttpError} from '@sveltejs/kit';
 import {database} from '$lib/server/db';
 import {getProfile,productHistory} from '$lib/server/profile';
 import {eventRequest} from '$lib/server/request';
@@ -18,6 +18,7 @@ export const POST:RequestHandler=async({request})=>{
   }
   return json(database().mutate(parsed.data),{headers:{'cache-control':'no-store'}});
  }catch(error){
+  if(isHttpError(error)&&error.status===413)return json({error:'Request body too large'},{status:413});
   const message=error instanceof Error?error.message:'Request failed';
   return json({error:message},{status:/conflict|Duplicate/i.test(message)?409:400});
  }
