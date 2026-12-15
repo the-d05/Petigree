@@ -26,14 +26,14 @@
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
  let startX=0,startY=0,suppress=false;
- let dial:HTMLElement;
+ let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
  async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=ledger.revision)ledger=next;day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
  async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;care=await c.json();await refresh();}catch(e){error=String(e);}}
  async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:petName,zone,foods})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();}catch(e){error=String(e);}}
  async function addCare(){try{const entry={id:crypto.randomUUID(),kind:careKind,at:new Date().toISOString(),title:careTitle,notes:careNotes,dueAt:careDue?new Date(careDue).toISOString():null,...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};const res=await fetch('/api/care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(entry)});if(!res.ok)throw Error('Invalid care entry');care=await res.json();careTitle='';careNotes='';careValue='';careDue='';}catch(e){error=String(e);}}
  onMount(()=>{void loadSettings();const t=setInterval(()=>{if(!busy&&!held)void refresh();},5000);return()=>{clearInterval(t);clearTimeout(timer);};});
- async function mutate(action?:Action,reverse?:string){
+ async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(busy)return;busy=true;error='';
   const request={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
   try{const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(request)});const body=await res.json();if(!res.ok)throw Error(body.error||'Request failed');ledger=body;}
