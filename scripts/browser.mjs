@@ -33,6 +33,21 @@ try{
  const beforeSelection=(await (await context.request.get(origin+'/api/ledger')).json()).revision;
  await initialSlider.press('Home');await initialSlider.press('ArrowRight');await initialSlider.press('ArrowRight');
  assert.equal(await initialSlider.getAttribute('aria-valuetext'),'2 of 8 eighths, 25 percent');
+ // Check the browser accessibility tree, not just DOM attributes.
+ const accessibility=await context.newCDPSession(page);
+ try{
+  await accessibility.send('Accessibility.enable');
+  const {nodes}=await accessibility.send('Accessibility.getFullAXTree');
+  const dialog=nodes.find(n=>!n.ignored&&n.role?.value==='dialog'&&n.name?.value==='Adjust recorded consumption');
+  assert(dialog,'Named correction dialog must be exposed to accessibility APIs');
+  const slider=nodes.find(n=>!n.ignored&&n.role?.value==='slider'&&n.name?.value==='Accessible portion adjustment');
+  assert(slider,'Named portion slider must be exposed to accessibility APIs');
+  assert.equal(slider.properties.find(p=>p.name==='valuetext')?.value?.value,'2 of 8 eighths, 25 percent');
+  assert.match(slider.description?.value??'',/Record observed portion/);
+  for(const name of ['Record observed portion','Close','Remove, consumption unknown','Remove, record selected portion']){
+   assert(nodes.some(n=>!n.ignored&&n.role?.value==='button'&&n.name?.value===name),'Missing accessible control: '+name);
+  }
+ }finally{await accessibility.detach();}
  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,beforeSelection);
  await page.keyboard.press('Escape');await initialSlider.waitFor({state:'detached'});
  assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,beforeSelection);

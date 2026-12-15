@@ -12,6 +12,24 @@ export async function testReconnect(page){
  await page.getByRole('button',{name:'Feeding',exact:true}).waitFor();
  const profile=await (await request.get(origin+'/api/profile')).json();
  await page.getByRole('heading',{level:1}).filter({hasText:profile.name}).waitFor();
+ await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ assert(await page.evaluate(()=>isSecureContext),'Loopback PWA test must run in a secure context');
+ const cdp=await context.newCDPSession(page);
+ try{
+  await cdp.send('Page.enable');
+  const result=await cdp.send('Page.getAppManifest');
+  assert.equal(result.errors.filter(e=>e.critical).length,0,JSON.stringify(result.errors));
+  const {installabilityErrors}=await cdp.send('Page.getInstallabilityErrors');
+  assert.deepEqual(installabilityErrors,[],'Chromium installability errors: '+JSON.stringify(installabilityErrors));
+ }finally{await cdp.detach();}
+ const cachedPaths=await page.evaluate(async()=>{
+  const keys=await caches.keys();
+  const urls=await Promise.all(keys.filter(k=>k.startsWith('petigree-static-')).map(async k=>(await (await caches.open(k)).keys()).map(r=>new URL(r.url).pathname)));
+  return urls.flat();
+ });
+ assert(cachedPaths.includes('/offline-shell'));
+ assert(!cachedPaths.some(p=>p==='/'||p==='/login'||p.startsWith('/api/')||p.startsWith('/report')),'Private response cached by service worker');
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  const name='Reconnect '+randomUUID().slice(0,6);
  const title='Refresh '+randomUUID().slice(0,6);

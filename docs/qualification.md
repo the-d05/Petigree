@@ -48,3 +48,6 @@ Run 49627459436 passed all checks at 1b07ac8f including cross-device deletion, s
 
 ## Body-limit regression remediation
 Runs 102 and 103 reached the new TLS test and returned 400 for a declared request exceeding 6 MiB instead of 413. The ledger handler had caught the adapter's body rejection as a generic invalid request. Added an early declared-length rejection, preserved the adapter's HTTP 413 in the ledger handler and asserted unchanged ledger state. The HTTPS gate remains mandatory but is enforced after browser/visual tests so an independent TLS failure does not suppress those results. Pending hosted verification.
+
+## Browser accessibility and installation preflight
+Added Chromium accessibility-tree assertions for named dialog, slider value text and description, and correction actions, rather than relying only on DOM attributes. Added Chromium manifest/installability checks and service-worker cache scope assertions in the signed-in launch regression. The original vector icon now declares intrinsic dimensions without changing its artwork. These tests establish browser semantics and installability preflight if green, not actual speech output or physical operating-system installation. Pending exact candidate validation.

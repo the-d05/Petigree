@@ -15,7 +15,7 @@ F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browse
 F03.04,F03,Scrolling before hold leaves revision unchanged,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.05,F03,Pointer cancel writes nothing,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.06,F03,Keyboard opens accessible non-drag slider,+page.svelte,tested,browser.mjs,tested,browser.mjs
-F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,"Keyboard focus, slider, Escape and return focus passed. Staged keyboard selection and explicit confirmation regression added; latest CI and full screen reader review outstanding."
+F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,"Keyboard operations passed run 101; browser accessibility tree assertions added. Actual assistive speech remains unverified."
 F04.01,F04,Dismissed historical correction preserves revision,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F04.02,F04,Deliberate hold edits finalized portion,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F05.01,F05,57 treats accepted despite normal planning range,feeding.ts,tested,browser.mjs,tested,browser.mjs
@@ -100,7 +100,7 @@ A04.02,A04,Reconnect refreshes settings and care changes,+page.svelte,unverified
 A05.01,A05,Offline restart retains pending count,outbox.ts,tested,browser.mjs,tested,browser.mjs
 A05.02,A05,Reconnect drains queue into ledger,outbox.ts,tested,browser.mjs,tested,browser.mjs
 A05.03,A05,Stale queued action can be resolved without losing unrelated work,outbox.ts,unverified,conflict recovery test missing,tested,outbox.test.ts
-A05.04,A05,PWA installation launches signed-in shell,manifest.webmanifest,unverified,install test missing,unverified,Standalone manifest and signed-in launch URL exercised. OS installation unconfirmed.
+A05.04,A05,PWA installation launches signed-in shell,manifest.webmanifest,unverified,install test missing,unverified,"Standalone launch verified; Chromium manifest and installability checks added. Actual OS installation remains unverified."
 A06.01,A06,Unauthorized ledger read denied,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
 A06.02,A06,Foreign mutation origin rejected,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
 A06.03,A06,Login throttle returns 429,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
