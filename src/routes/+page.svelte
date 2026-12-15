@@ -56,7 +56,7 @@
  finally{busy=false;}
  }
  async function discardConflict(){if(!blocked||busy)return;const requests=await pending();if(requests[0])await removePending(requests[0].eventId);blocked=false;await flush();}
- onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);return()=>{clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
+ onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(!busy&&!held&&!blocked)void flush();},5000);window.addEventListener('online',flush);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>ledger.revision&&!busy&&!held&&!blocked)void flush();}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearTimeout(timer);window.removeEventListener('online',flush);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(busy||queued||blocked)return;busy=true;error='';
   const request:Pending={eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
