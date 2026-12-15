@@ -1,0 +1,45 @@
+name: Finalize reviewed dependency lock
+on:
+  push:
+    branches: ['development/domain-foundation']
+permissions:
+  contents: read
+jobs:
+  finalize:
+    if: github.repository == 'the-d05/Petigree'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+      - id: needed
+        run: |
+          if [ ! -f package-lock.json ]; then echo 'needed=true' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.needed.outputs.needed == 'true'
+        with:
+          name: dependency-lock
+          run-id: 49618469091
+          github-token: ${{ github.token }}
+          path: .
+      - uses: actions/setup-node@v5
+        if: steps.needed.outputs.needed == 'true'
+        with:
+          node-version: '22'
+      - if: steps.needed.outputs.needed == 'true'
+        run: |
+          echo '30f39163a6aa9e7583cd45b7f7226c8608455b12421eab4a4c95a18c6c25b209  package-lock.json' | sha256sum -c -
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+          npm run build
+          node scripts/smoke.mjs
+          npm audit --omit=dev
+      - if: steps.needed.outputs.needed == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package-lock.json
+          git commit -m 'Commit verified npm dependency lock'
+          git push origin HEAD:refs/heads/development/domain-foundation

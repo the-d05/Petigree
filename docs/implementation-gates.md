@@ -2,6 +2,7 @@
 Development branch, not approved for real household data.
 
 ## Verified
+Run 49618469091 passed full CI, including concurrent tablet sessions, touch cancellation, plan snapshots, and atomic profile/attachment updates. Generated lock artifact 16915434493 reviewed for registry origin and integrity metadata.
 Offline restart with trusted-device snapshot and two queued feeding events across reload passed run 49617988679.
 Reference provenance, product history and audited attachment deletion passed run 49617797257.
 Session-only browser authentication passed run 49617087027.
