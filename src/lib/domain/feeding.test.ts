@@ -88,3 +88,25 @@ describe('retry and targeted correction',()=>{
   expect(()=>execute(s,{type:'finalize',id:'a'},'e2',at)).toThrow('Reconcile');
  });
 });
+
+describe('historical integrity',()=>{
+ it('rejects dry mode on wet food',()=>{
+  expect(()=>execute(emptyLedger(),{...serve('a'),dryMode:'top-up'},'e1',at)).toThrow('Dry mode only');
+ });
+ it('rejects delayed serving before a newer serving',()=>{
+  const s=execute(emptyLedger(),serve('a'),'e1',at);
+  expect(()=>execute(s,serve('b'),'e2','2026-01-01T11:00:00Z')).toThrow('chronology');
+ });
+ it('rejects observation before serving',()=>{
+  const s=execute(emptyLedger(),serve('a'),'e1',at);
+  expect(()=>execute(s,{type:'observe',id:'a',consumed:.5},'e2','2026-01-01T11:00:00Z')).toThrow('predates');
+ });
+ it('does not reuse historical serving identifiers',()=>{
+  const s=reverseLatest(execute(emptyLedger(),serve('a'),'e1',at),'e2',at);
+  expect(()=>execute(s,serve('a'),'e3',at)).toThrow('previously used');
+ });
+ it('does not erase known discards during removal',()=>{
+  const s=execute(execute(emptyLedger(),serve('a'),'e1',at),{type:'discard',id:'a',amount:.5},'e2',at);
+  expect(()=>execute(s,{type:'remove',id:'a',consumed:.75},'e3',at)).toThrow('previous discard');
+ });
+});
