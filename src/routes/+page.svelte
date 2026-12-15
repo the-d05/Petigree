@@ -99,6 +99,9 @@
  let selected=$state(false);
  let ready=$state(false);
  let heldCount=$state(0);
+ const maxEighths=(r:FoodRecord)=>Math.max(0,Math.min(8,Math.floor(8*(r.offered-r.discarded)/r.offered+1e-9)));
+ const initialEighths=(r:FoodRecord)=>Math.min(maxEighths(r),r.consumed===null?8:Math.round(8*r.consumed/r.offered));
+ function commitPortion(){if(!held||busy||blocked||!ready||fraction>maxEighths(held))return;const r=held;held=null;void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}
  async function refresh(){try{const res=await fetch('/api/ledger');if(res.status===401){await disableOffline();ready=false;location.replace('/login');return;}if(!res.ok)throw Error('Connection unavailable');offline=false;const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){confirmed=next;updateClock();await cacheFeeding();project(await pending());}}catch(e){if(e instanceof SyncConflict){error='Pending records require review.';return;}offline=true;error=String(e);}}
  let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
  async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
@@ -195,7 +198,7 @@
   suppress=false;if(!r||busy||e.button!==0)return;
   startX=e.clientX;startY=e.clientY;selected=false;previousAngle=null;
   const target=e.currentTarget as HTMLElement;
-  timer=setTimeout(()=>{suppress=true;heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(8*r.consumed/r.offered);target.setPointerCapture(e.pointerId);},400);
+  timer=setTimeout(()=>{suppress=true;heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);target.setPointerCapture(e.pointerId);},400);
  }
  function move(e:PointerEvent){
   if(!held){if(Math.hypot(e.clientX-startX,e.clientY-startY)>12)clearTimeout(timer);return;}
@@ -210,12 +213,12 @@
   if(Math.hypot(x,y)<25)return;
   const angle=(Math.atan2(x,-y)+2*Math.PI)%(2*Math.PI);
   if(previousAngle===null){ringPosition=angle/(2*Math.PI)*8;if(ringPosition<.5&&fraction>=6)ringPosition=8;}else{ringPosition=adjustRing(ringPosition,previousAngle,angle);}
-  previousAngle=angle;fraction=snapRing(ringPosition);selected=true;
+  previousAngle=angle;fraction=Math.min(maxEighths(held),snapRing(ringPosition));selected=true;
  }
  function up(){clearTimeout(timer);if(held){const r=held;if(r.food.category==='chase'){
    if(selected){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}
    return;
-  }held=null;if(selected)void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}}
+  }if(selected)commitPortion();else held=null;}}
  function cancel(){clearTimeout(timer);held=null;suppress=true;}
  function focusPanel(node:HTMLElement){
   const opener=document.activeElement;
@@ -238,7 +241,7 @@
  function keyboardAdjust(r:FoodRecord){
   suppress=false;
   if(r.finalizedAt&&!window.confirm('Correct finalized '+foodLabels[r.food.category]+' from '+new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})+'? The original record stays in history.'))return;
-  heldCount=r.consumed??r.offered;held=r;fraction=r.consumed===null?8:Math.round(r.consumed/r.offered*8);selected=false;}
+  heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);selected=false;}
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
 <main>
@@ -254,7 +257,7 @@
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
- <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
+ <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} onkeydown={e=>{if(r&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();keyboardAdjust(r);}}} aria-keyshortcuts={r?'Shift+F10':undefined} aria-description={r?'Use Shift+F10 or the Journal to adjust consumption without holding.':undefined} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span>{#if category==='dry'}<small>{foods.dry.servingUnit}</small>{/if}<small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
@@ -305,9 +308,10 @@
 {#if dryMeal!==null}<div class="overlay" role="presentation"><div use:focusPanel class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
 {#if treatMeal!==null}<div class="overlay" role="presentation"><div use:focusPanel class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
 {#if held}
- <div class="overlay" role="presentation"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
+ <div class="overlay" role="dialog" aria-modal="true" aria-label="Adjust recorded consumption"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
+ <h2>{foodLabels[held.food.category]}</h2><small>{held.offered} offered · {held.consumed===null?'Consumption unknown':held.consumed+' previously recorded'}{held.discarded?' · '+held.discarded+' discarded':''}</small>
  {#if held.food.category==='chase'}<small>Drag up or down to adjust by whole pieces.</small><label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
- <label>Accessible portion adjustment<input type="range" min="0" max="8" step="1" bind:value={fraction} onchange={()=>{selected=true;up();}} /></label>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
+ <label>Accessible portion adjustment<input type="range" min="0" max={maxEighths(held)} step="1" bind:value={fraction} aria-valuetext={fraction+' of 8 eighths, '+(fraction*12.5)+' percent'} aria-description="Select the observed portion, then activate Record observed portion. Close or Escape cancels." /></label><button disabled={busy||blocked||!ready||fraction>maxEighths(held)} onclick={commitPortion}>Record observed portion</button>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
  </div></div>
 {/if}
 <style>
@@ -348,6 +352,8 @@ form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font
  main :global(fieldset){min-inline-size:0;margin:0;padding:10px}
  .dial{max-height:88dvh;overflow:auto}
  .dial input{box-sizing:border-box}
+ .dial :global(:focus-visible){outline:3px solid #ffe29f;outline-offset:2px}
+ .dial button{margin-top:6px;width:100%}
  @media(max-width:460px){
  main{padding:10px 10px 100px}
  section{padding:10px}

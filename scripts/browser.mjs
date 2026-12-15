@@ -28,7 +28,16 @@ try{
  await breakfast.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  await page.getByRole('button',{name:/Paté.*unknown/}).click();
- await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('4');
+ const initialSlider=page.getByRole('slider',{name:'Accessible portion adjustment'});
+ const beforeSelection=(await (await context.request.get(origin+'/api/ledger')).json()).revision;
+ await initialSlider.press('Home');await initialSlider.press('ArrowRight');await initialSlider.press('ArrowRight');
+ assert.equal(await initialSlider.getAttribute('aria-valuetext'),'2 of 8 eighths, 25 percent');
+ assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,beforeSelection);
+ await page.keyboard.press('Escape');await initialSlider.waitFor({state:'detached'});
+ assert.equal((await (await context.request.get(origin+'/api/ledger')).json()).revision,beforeSelection);
+ await page.getByRole('button',{name:/Paté.*unknown/}).press('Enter');
+ await initialSlider.fill('4');
+ await page.getByRole('button',{name:'Record observed portion',exact:true}).press('Enter');
  await page.getByRole('button',{name:/Paté.*0.5/}).waitFor();
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  const lunch=page.locator('section').filter({has:page.getByRole('heading',{name:'Lunch',exact:true})});
@@ -141,6 +150,7 @@ try{
   page.once('dialog',dialog=>dialog.accept());
   await previous.press('Enter');
   await page.getByRole('slider',{name:'Accessible portion adjustment'}).fill('6');
+  await page.getByRole('button',{name:'Record observed portion',exact:true}).press('Enter');
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first().waitFor();
   const corrected=page.getByRole('button',{name:/Finalized.*Paté.*0[.]75/}).first();
   await corrected.hover();

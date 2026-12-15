@@ -15,7 +15,7 @@ F03.03,F03,Touch release writes one half portion once,+page.svelte,tested,browse
 F03.04,F03,Scrolling before hold leaves revision unchanged,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.05,F03,Pointer cancel writes nothing,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F03.06,F03,Keyboard opens accessible non-drag slider,+page.svelte,tested,browser.mjs,tested,browser.mjs
-F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,"Keyboard focus, slider, Escape and return focus passed. Full screen reader announcement review outstanding."
+F03.07,F03,All correction controls operable and announced without pointer,+page.svelte,unverified,focus and accessible name checks missing,unverified,"Keyboard focus, slider, Escape and return focus passed. Staged keyboard selection and explicit confirmation regression added; latest CI and full screen reader review outstanding."
 F04.01,F04,Dismissed historical correction preserves revision,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F04.02,F04,Deliberate hold edits finalized portion,+page.svelte,tested,browser.mjs,tested,browser.mjs
 F05.01,F05,57 treats accepted despite normal planning range,feeding.ts,tested,browser.mjs,tested,browser.mjs
@@ -111,7 +111,7 @@ A08.02,A08,Restart restored copy with expected ledger and care state,backup.mjs,
 A08.03,A08,Recovered attachment bytes match original hash,backup.mjs,unverified,attachment restore verification missing,tested,smoke.mjs
 A09.01,A09,Reproducible dependency installation,package-lock.json,tested,npm ci,tested,npm ci
 A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit --omit=dev,tested,npm audit --omit=dev
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,Check Actions on the published SHA. Local runs alone do not satisfy this check.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,tested,Run 49624796441 passed at 60e69e85e91be20ebbf36424836952f921803d6b; rerun on subsequent candidate.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review

@@ -26,3 +26,8 @@ A second primary Paté offer has a separate control to preserve ordinary tap rev
 Server validation checks the single pet, whole offers, and immutable nutrition against current or archived versions. Settings revisions prevent stale overwrites. Conflicting offline entries require deliberate review before replay or discard. No automatic merge is attempted.
 
 Retention covers care records with their complete correction chain and associated documents. The feeding event ledger, version history and plan snapshots remain intact for reconciliation. No automatic purge runs. This release does not implement general-purpose erasure of feeding history. The owner must approve backup retention and device trust before live use.
+
+## Hosted qualification and accessibility follow-up
+Run 49624796441 passed all hosted validation at 60e69e85e91be20ebbf36424836952f921803d6b, bringing evidence coverage to 115/117 (98.3%). The two remaining checks are F03.07 (actual assistive technology announcements) and A05.04 (OS-level PWA installation). Four external gates are tracked separately. Subsequent changes require a new green run; do not treat prior evidence as validation of new code.
+
+The accessible consumption slider previously saved and closed on every change, preventing multi-step keyboard adjustments and deliberate removal with the selected portion. The new alternative stages the value, announces eighths and percentage, commits only on explicit confirmation, and allows cancellation without mutation. Direct hold-and-drag continues to commit on release. The available fraction is bounded by previously discarded quantities. These changes require regression validation; no claim of actual screen reader testing.
