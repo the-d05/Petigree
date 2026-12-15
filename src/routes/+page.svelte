@@ -211,7 +211,8 @@
    return;
   }
   if(!dial)return;
-  const b=dial.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;
+  const ring=dial.querySelector('svg');if(!ring)return;
+  const b=ring.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;
   if(Math.hypot(x,y)<25)return;
   const angle=(Math.atan2(x,-y)+2*Math.PI)%(2*Math.PI);
   if(previousAngle===null){ringPosition=angle/(2*Math.PI)*8;if(ringPosition<.5&&fraction>=6)ringPosition=8;}else{ringPosition=adjustRing(ringPosition,previousAngle,angle);}
@@ -354,10 +355,13 @@ form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font
  main :global(input[type=checkbox]){min-height:22px;width:22px;accent-color:#a5d9c5}
  main :global(summary){cursor:pointer;color:#b8e6df;padding:10px 0}
  main :global(fieldset){min-inline-size:0;margin:0;padding:10px}
- .dial{max-height:88dvh;overflow:auto}
+ .dial{box-sizing:border-box;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}
+ .dial svg{display:block;width:clamp(136px,25dvh,190px);max-width:100%;margin:4px auto}
+ .dial p{margin:6px 0;font-size:.9rem}
+ .dial h2{margin-bottom:4px}
  .dial input{box-sizing:border-box}
  .dial :global(:focus-visible){outline:3px solid #ffe29f;outline-offset:2px}
- .dial button{margin-top:6px;width:100%}
+ .dial button{margin-top:4px;width:100%;padding:8px;min-height:48px}
  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
  @media(max-width:460px){
  main{padding:10px 10px 100px}

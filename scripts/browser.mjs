@@ -126,7 +126,7 @@ try{
   await touch('touchStart',await center());
   const ring=tablet.getByRole('group',{name:'Consumption adjustment'});
   await ring.waitFor({timeout:3000});
-  const b=await ring.boundingBox();
+  const b=await ring.locator('svg').boundingBox();assert(b);
   await touch('touchMove',{x:b.x+b.width/2,y:b.y+b.height/2+70});
   await touch('touchEnd');
   await button.getByText('50% observed').waitFor({timeout:3000});
@@ -158,7 +158,7 @@ try{
   await page.mouse.down();
   const dial=page.getByRole('group',{name:'Consumption adjustment'});
   await dial.waitFor({timeout:3000});
-  const bounds=await dial.boundingBox();assert(bounds);
+  const bounds=await dial.locator('svg').boundingBox();assert(bounds);
   await page.mouse.move(bounds.x+bounds.width/2+70,bounds.y+bounds.height/2);
   await page.mouse.up();
   await page.getByRole('button',{name:/Finalized.*Paté.*0[.]25/}).first().waitFor({timeout:3000});

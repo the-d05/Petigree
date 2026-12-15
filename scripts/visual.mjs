@@ -74,6 +74,11 @@ try{
   await capture('DiaryPopulated');
   await history.press('Enter');
   await page.getByRole('slider').waitFor();
+  const ring=page.getByRole('group',{name:'Consumption adjustment'});
+  const removal=ring.getByRole('button',{name:'Remove, record selected portion'});
+  await removal.waitFor();
+  const visible=await removal.evaluate(el=>{const box=el.getBoundingClientRect(),panel=el.closest('.dial').getBoundingClientRect();return box.bottom<=Math.min(innerHeight,panel.bottom)+1&&box.top>=panel.top;});
+  assert(visible,'Removal control should be visible at standard viewport '+width);
   await capture('DialogRing');
   await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Feeding',exact:true}).click();
