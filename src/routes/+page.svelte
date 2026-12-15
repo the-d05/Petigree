@@ -4,6 +4,7 @@
  import {adjustRing,snapRing} from '$lib/domain/radial';
  import {emptyLedger,foodLabels,type Ledger,type FoodRecord,type Action} from '$lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '$lib/domain/nutrition';
+ import {plan} from '$lib/domain/planner';
  import {localDay} from '$lib/domain/calendar';
  let ledger:Ledger=$state(emptyLedger());
  let tab=$state('Feeding');
@@ -14,6 +15,9 @@
  let day=$state('');
  let zone=$state('America/New_York');
  let petName=$state('My pet');
+ let minEnergy=$state<number|undefined>(undefined),maxEnergy=$state<number|undefined>(undefined),treatLimit=$state(30);
+ let savedTarget=$state<{min:number;max:number}|null>(null);
+ let savedLimit=$state(30);
  type Product=FoodVersion & {name:string;source:string;servingUnit:string};
  type Care={id:string;kind:string;at:string;title:string;notes:string;weightKg?:number;bcs?:number;dueAt:string|null};
  let care=$state<Care[]>([]);
@@ -26,6 +30,7 @@
  let records=$derived(Object.values(ledger.records));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
+ let recommendation=$derived(day?plan({foods,target:savedTarget,history:[],day,treatLimit:savedLimit}):null);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -33,8 +38,8 @@
  let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
  async function refresh(){try{const res=await fetch('/api/ledger');if(!res.ok)throw Error('Connection unavailable');const next=await res.json() as Ledger;if(next.revision>=ledger.revision)ledger=next;day=localDay(new Date().toISOString(),zone);}catch(e){error=String(e);}}
- async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;care=await c.json();await refresh();}catch(e){error=String(e);}}
- async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:petName,zone,foods})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();}catch(e){error=String(e);}}
+ async function loadSettings(){try{const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(!p.ok||!c.ok)throw Error('Unable to load settings');const profile=await p.json();foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;care=await c.json();await refresh();}catch(e){error=String(e);}}
+ async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({name:petName,zone,foods,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy}:null,treatLimit})});if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();}catch(e){error=String(e);}}
  async function addCare(){try{const entry={id:crypto.randomUUID(),kind:careKind,at:new Date().toISOString(),title:careTitle,notes:careNotes,dueAt:careDue?new Date(careDue).toISOString():null,...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};const res=await fetch('/api/care',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(entry)});if(!res.ok)throw Error('Invalid care entry');care=await res.json();careTitle='';careNotes='';careValue='';careDue='';}catch(e){error=String(e);}}
  async function flush(){
  if(busy||held)return;
@@ -87,12 +92,14 @@
  {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button onclick={discardConflict}>Discard conflicting pending entry</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{totals.outstanding.toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount} unknown-energy servings</p></section>
+ {#if recommendation&&recommendation.kcal!==null}<section><h2>Daily plan reference</h2><p>{recommendation.kcal.toFixed(1)} kcal · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Full-day reference, not remaining allowance. Does not adjust for already served food.</small>{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
  {#each meals as meal}
  <section><h2>{names[meal]}</h2><div class="foods">
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
+ {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
  <button class:ghost={!r} class="food" disabled={busy||queued>0} onclick={()=>tap(meal,category)} onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
- <span class="sprite">{glyph[category]}</span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':'Planned'}</small>
+ <span class="sprite">{glyph[category]}</span><span>{foodLabels[category]}</span><small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
  </div></section>
@@ -105,7 +112,7 @@
  {:else if tab==='Care'}
  <section><h2>Care history</h2>{#each [...care].sort((a,b)=>b.at.localeCompare(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString()} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
  <section><h2>Record care</h2><form onsubmit={e=>{e.preventDefault();void addCare();}}><label>Type<select bind:value={careKind}>{#each ['grooming','weight','bcs','medication','vaccination','vet','observation'] as kind}<option value={kind}>{kind}</option>{/each}</select></label><label>Title<input required bind:value={careTitle}/></label>{#if careKind==='weight'||careKind==='bcs'}<label>{careKind==='weight'?'Weight (kg)':'Body condition (1–9)'}<input required inputmode="decimal" bind:value={careValue}/></label>{/if}<label>Notes<textarea bind:value={careNotes}></textarea></label><label>Next due (optional)<input type="datetime-local" bind:value={careDue}/></label><button type="submit">Record</button></form></section>
- {:else}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={petName}/></label><label>Timezone<input required bind:value={zone}/></label>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={foods[category].name}/></label><label>Serving unit<input required bind:value={foods[category].servingUnit}/></label><label>Energy per unit (kcal)<input type="number" min="0" step="any" value={foods[category].kcalPerServing??''} oninput={e=>{foods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);foods[category].verified=false;}}/></label><label>Adequacy<select bind:value={foods[category].adequacy}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={foods[category].source}/></label><label><input type="checkbox" bind:checked={foods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a></p></section>{/if}
+ {:else}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={petName}/></label><label>Timezone<input required bind:value={zone}/></label><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset>{#each categories as category}<fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={foods[category].name}/></label><label>Serving unit<input required bind:value={foods[category].servingUnit}/></label><label>Energy per unit (kcal)<input type="number" min="0" step="any" value={foods[category].kcalPerServing??''} oninput={e=>{foods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);foods[category].verified=false;}}/></label><label>Adequacy<select bind:value={foods[category].adequacy}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={foods[category].source}/></label><label><input type="checkbox" bind:checked={foods[category].verified}/> Verified against label</label></fieldset>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a></p></section>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button class:active={tab===name} onclick={()=>tab=name}>{name}</button>{/each}</nav>
 </main>
 {#if held}
