@@ -1,0 +1,38 @@
+name: Dependency remediation candidate
+on:
+  push:
+    branches: ['development/domain-foundation']
+    paths:
+      - '.github/workflows/dependency-review.yml'
+      - 'scripts/dependency-review.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Generate audit and non-major remediation candidate
+        run: node scripts/dependency-review.mjs "$RUNNER_TEMP/petigree-dependency-review"
+      - name: Verify candidate clean install
+        run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/smoke.mjs
+      - run: node scripts/https-smoke.mjs
+      - name: Retain full advisory and proposed lock evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-remediation
+          path: ${{ runner.temp }}/petigree-dependency-review
+          if-no-files-found: error
+          retention-days: 14
