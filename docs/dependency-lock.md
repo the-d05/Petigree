@@ -2,3 +2,5 @@
 Generate the lockfile with the configured Node 22 environment using npm install --package-lock-only --ignore-scripts. Review resolved versions and integrity, then commit the actual generated file. Until a lockfile is committed, builds are not reproducible. Never reconstruct integrity values or hand-author a lockfile. CI exposes the generated lockfile as an artifact for review; once committed, CI uses npm ci.
 
 Reviewed artifact 16915434493 from run 49618469091: lockfile v3, 159 dependency entries, all resolved to registry.npmjs.org with integrity metadata. SHA-256 of package-lock.json: 30f39163a6aa9e7583cd45b7f7226c8608455b12421eab4a4c95a18c6c25b209. Branch-scoped one-time workflow checks exact bytes and runs clean install, checks, tests, build, smoke and production audit before committing. Remove temporary write-enabled workflow after success.
+
+Finalization passed run 49618945255 and committed a9bd7326039624c83be2a00c71c7a2bfd0de7516. Temporary write-enabled workflow removed; normal CI requires npm ci.

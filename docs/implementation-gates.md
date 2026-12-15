@@ -2,6 +2,7 @@
 Development branch, not approved for real household data.
 
 ## Verified
+Verified lockfile committed at a9bd7326039624c83be2a00c71c7a2bfd0de7516. Clean install, typecheck, tests, build, smoke and production audit passed run 49618945255. Full regression passed run 49618944987.
 Run 49618469091 passed full CI, including concurrent tablet sessions, touch cancellation, plan snapshots, and atomic profile/attachment updates. Generated lock artifact 16915434493 reviewed for registry origin and integrity metadata.
 Offline restart with trusted-device snapshot and two queued feeding events across reload passed run 49617988679.
 Reference provenance, product history and audited attachment deletion passed run 49617797257.
@@ -14,7 +15,7 @@ Evidence: https://github.com/the-d05/Petigree/actions/runs/49609976779
 - Nutrition: remaining-day recommendations now omit elapsed meals and served pairs; reference provenance and product version catalog implemented; server-side deterministic, input-keyed plan snapshots implemented with export and regression tests; validation pending. Validate elapsed-window behavior.
 - Care: recurring schedules and attachments implemented; attachment security regression passed run 49614322760. Explicit document deletion with reason and metadata-only audit implemented; backups retain historical data until rotated. Deployment retention guidance documented; actual backup retention duration requires household deployment decision.
 - Security: Session-only private routes, login screen and logout implemented; browser flow verified; bounded login throttling implemented, validation and HTTPS acceptance outstanding.
-- Packaging: dependency lock artifact generation corrected; actual reviewed lockfile still pending, comprehensive vulnerability review, installation and upgrade acceptance. Initial SQLite schema migration and backup restoration are implemented and tested.
+- Packaging: reviewed dependency lock committed; clean-install and production audit passed; final deployment vulnerability review, installation and upgrade acceptance. Initial SQLite schema migration and backup restoration are implemented and tested.
 - Presentation: original generic SVG food/character artwork and reduced-motion animation implemented; tablet usability and private likeness acceptance remain.
 - SQLite uses node:sqlite instead of the proposed Drizzle. No live records or private assets are committed.
 
