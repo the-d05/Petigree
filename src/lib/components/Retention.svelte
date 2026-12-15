@@ -4,7 +4,7 @@
  type Preview={token:string;records:number;attachments:number;titles:string[];cutoff:string|null};
  let {zone,afterDelete}:{zone:string;afterDelete:()=>void}=$props();
  let items=$state<Item[]>([]);
- let saved=$state<number|null>(null);
+ let saved=$state<number|null>(null),revision=0;
  let days=$state<number|undefined>();
  let id=$state('');
  let preview=$state<Preview|null>(null);
@@ -19,7 +19,7 @@
   if(busy)return;
   busy=true;
   let deleted=false;
-  const body=method==='PUT'?{days:days??null}:{...(id?{id}:{}),...(method==='DELETE'?{token:preview?.token,confirm:true}:{})};
+  const body=method==='PUT'?{days:days??null,revision}:{...(id?{id}:{}),...(method==='DELETE'?{token:preview?.token,confirm:true}:{})};
   if(method==='DELETE'&&(!preview||!confirmed||!preview.records)){busy=false;return;}
   reset();
   try{
@@ -35,7 +35,7 @@
     afterDelete();
     message='Care records deleted.';
    }else{
-    saved=(await response.json()).days;
+    const policy=await response.json();saved=policy.days;revision=policy.revision;
     days=saved??undefined;
     if(method==='PUT')message='Retention preference saved. No records deleted.';
    }

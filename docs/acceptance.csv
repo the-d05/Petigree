@@ -111,7 +111,7 @@ A08.02,A08,Restart restored copy with expected ledger and care state,backup.mjs,
 A08.03,A08,Recovered attachment bytes match original hash,backup.mjs,unverified,attachment restore verification missing,tested,smoke.mjs
 A09.01,A09,Reproducible dependency installation,package-lock.json,tested,npm ci,tested,npm ci
 A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit --omit=dev,tested,npm audit --omit=dev
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,tested,Run 49624796441 passed at 60e69e85e91be20ebbf36424836952f921803d6b; rerun on subsequent candidate.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,Run 98 failed typecheck; fix committed for next candidate.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -122,3 +122,5 @@ E03.01,E03,Actual label calibration and clinical reference confirmed,household,e
 E04.01,E04,Backup retention and offline trust accepted,household,external,external,external,external
 X01.01,X01,Ambient scene custom likeness blend and label photo,product-baseline.md,optional,optional,optional,optional
 X02.01,X02,Inventory cost MQTT extra pets and mineral optimization,product-baseline.md,optional,optional,optional,optional
+C06.05,C06,Concurrent retention preference edits and changed-away-and-back policies cannot silently override or reuse previews,retention.ts,gap,revision absent,unverified,New regression tests pending hosted CI
+C06.06,C06,Explicit privacy disposition for feeding ledger and derived snapshots with backup and offline recovery safeguards,retention.ts,gap,Care deletion only,unverified,Feeding erasure not implemented; must preserve reconciliation and prevent stale replay

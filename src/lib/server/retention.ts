@@ -6,10 +6,11 @@ import {attachmentArchive,attachmentDeletionAudit} from './attachments';
 const key=randomBytes(32);
 export type Removal={deletedAt:string;ids:string[];attachments:number};
 export const removals=()=>database().setting<Removal[]>('care-removals',[]);
-export const policy=()=>database().setting<{days:number|null}>('care-policy',{days:null});
+export const policy=()=>{const saved=database().setting<{days:number|null;revision?:number}>('care-policy',{days:null});return {days:saved.days,revision:saved.revision??0};};
+export function savePolicy(days:number|null,expected:number){const db=database();return db.transaction(()=>{const prior=policy();if(prior.revision!==expected)return null;const next={days,revision:prior.revision+1};db.setSetting('care-policy',next);return next;});}
 
 function selection(id:string|undefined,stamp:number,session:string){
- const {days}=policy();
+ const {days,revision}=policy();
  const cutoff=!id&&days!==null?new Date(stamp-days*86400000).toISOString():null;
  const care=careAudit(),files=attachmentArchive();
  const byId=new Map(care.map(r=>[r.id,r]));
@@ -32,7 +33,7 @@ function selection(id:string|undefined,stamp:number,session:string){
  const linked=files.filter(f=>ids.has(f.careId));
  // Bind confirmation to the exact preview and authenticated session. Restarts invalidate it.
  const tag=createHmac('sha256',key).update(JSON.stringify([
-  stamp,session,id,days,care,files.map(({data,...metadata})=>metadata)
+  stamp,session,id,days,revision,care,files.map(({data,...metadata})=>metadata)
  ])).digest('hex');
  return {care,files,ids,linked,preview:{token:stamp+'.'+tag,cutoff,records:ids.size,attachments:linked.length,titles}};
 }

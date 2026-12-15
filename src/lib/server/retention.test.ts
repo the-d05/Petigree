@@ -2,7 +2,7 @@ import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {Store} from './store';
 import {addCare,careRecords,careAudit} from './care';
 import {addAttachment,attachmentArchive,attachmentDeletionAudit} from './attachments';
-import {preview,removeCare,removals} from './retention';
+import {preview,removeCare,removals,policy,savePolicy} from './retention';
 let db:Store;
 vi.mock('./db',()=>({database:()=>db}));
 beforeEach(()=>{db=new Store(':memory:');});
@@ -52,4 +52,16 @@ it('rolls back interrupted deletion and rejects raced uploads',async()=>{
  expect(removeCare(a.id,p.token,'device')).toBe(true);
  await expect(upload).rejects.toThrow('Unknown');
  expect(attachmentArchive()).toEqual([]);
+});
+
+it('rejects concurrent retention policy edits and invalidates a preview even if the previous period is restored',()=>{
+ const a=entry();addCare(a);
+ expect(policy()).toEqual({days:null,revision:0});
+ expect(savePolicy(30,0)).toEqual({days:30,revision:1});
+ const p=preview(undefined,'device');
+ expect(savePolicy(60,0)).toBeNull();
+ expect(savePolicy(60,1)).toEqual({days:60,revision:2});
+ expect(savePolicy(30,2)).toEqual({days:30,revision:3});
+ expect(removeCare(undefined,p.token,'device')).toBe(false);
+ expect(careAudit()).toEqual([a]);
 });
