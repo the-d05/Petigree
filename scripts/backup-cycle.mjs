@@ -3,7 +3,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {isDeepStrictEqual} from 'node:util';
+import {verifyLedger} from './verify-ledger.mjs';
 import {createReadStream} from 'node:fs';
 import {mkdir,lstat,mkdtemp,link,rm,readdir,copyFile,open,unlink,realpath} from 'node:fs/promises';
 import {join,resolve,isAbsolute,sep} from 'node:path';
@@ -40,23 +40,7 @@ function verifyCopy(path){
   requireValid(db.prepare('PRAGMA user_version').get().user_version===1);
   const setting=db.prepare('SELECT body FROM settings WHERE key=?');
   requireValid(!setting.get('sessions'));
-  const row=db.prepare('SELECT revision,body FROM ledger_state WHERE id=1').get();
-  const state=JSON.parse(row.body);
-  requireValid(state.revision===row.revision&&Array.isArray(state.events));
-  const records=new Map();
-  let index=0,revision=state.revision-state.events.length;
-  requireValid(revision>=0&&(state.generation?revision>0:revision===0));
-  for(const entry of db.prepare('SELECT revision,event_id,body FROM event_log ORDER BY revision').iterate()){
-   const event=state.events[index++];
-   requireValid(event&&event.revision===++revision&&entry.revision===revision&&entry.event_id===event.id);
-   requireValid(isDeepStrictEqual(event,JSON.parse(entry.body)));
-   for(const change of event.changes){
-    requireValid(isDeepStrictEqual(records.get(change.id)??null,change.before));
-    if(change.after){requireValid(change.after.id===change.id);records.set(change.id,change.after);}
-    else records.delete(change.id);
-   }
-  }
-  requireValid(index===state.events.length&&isDeepStrictEqual(Object.fromEntries(records),state.records));
+  verifyLedger(db);
   const care=new Set(JSON.parse(setting.get('care')?.body??'[]').map(item=>item.id));
   for(const attachment of JSON.parse(setting.get('attachments')?.body??'[]')){
    const data=Buffer.from(attachment.data,'base64');

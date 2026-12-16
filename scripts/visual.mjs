@@ -89,12 +89,34 @@ try{
   assert.equal((await page.request.post(origin+'/api/care',{headers:{origin},data:fixture})).status(),200);
   await page.reload();
   const serving=page.getByRole('button',{name:'Paté serve',exact:true}).first();
+  // Gate the real response inside the page. Service worker interception can
+  // bypass Playwright routing. A visible optimistic row must remain disabled.
+  await page.evaluate(()=>{
+   const original=window.fetch;
+   const gate=new Promise(resolve=>{window.releaseWrite=resolve;});
+   window.fetch=async(input,init)=>{
+    const response=await original.call(window,input,init);
+    if(new URL(response.url).pathname==='/api/ledger'&&init?.method==='POST'){
+     window.fetch=original;
+     await gate;
+    }
+    return response;
+   };
+  });
+  const write=page.waitForResponse(r=>r.url()===origin+'/api/ledger'&&r.request().method()==='POST');
   await serving.click();
   const served=page.getByRole('button',{name:'Paté served; hold to adjust'}).first();
   await served.waitFor();
   await page.getByRole('button',{name:'Journal',exact:true}).click();
   const history=page.getByRole('button',{name:/Paté.*unknown/}).first();
-  await history.waitFor();
+  try{
+   assert.equal((await write).status(),200);
+   await history.waitFor();
+   assert(await history.isDisabled(),'Pending history must prevent corrections');
+  }finally{await page.evaluate(()=>{window.releaseWrite();delete window.releaseWrite;});}
+  await history.and(page.locator('button:enabled')).waitFor();
+  const confirmed=await (await page.request.get(origin+'/api/ledger')).json();
+  assert.equal(Object.values(confirmed.records).filter(r=>r.consumed===null).length,1);
   await capture('DiaryPopulated');
   await history.press('Enter');
   const slider=page.getByRole('slider',{name:'Accessible portion adjustment'});

@@ -14,7 +14,7 @@ describe('SQLite persistence',()=>{
 });
 
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 describe('schema migration',()=>{
@@ -41,5 +41,35 @@ describe('schema migration',()=>{
   const dir=mkdtempSync(join(tmpdir(),'petigree-future-')),path=join(dir,'future.sqlite');
   try{const raw=new DatabaseSync(path);raw.exec('PRAGMA user_version=99');raw.close();expect(()=>new Store(path)).toThrow('newer than this application');}
   finally{rmSync(dir,{recursive:true,force:true});}
+ });
+});
+
+describe('migration refusal',()=>{
+ it.each([
+  ['foreign','CREATE TABLE other(id INTEGER PRIMARY KEY)',0],
+  ['incomplete','DROP TABLE settings',0],
+  ['missing uniqueness','DROP TABLE event_log; CREATE TABLE event_log(revision INTEGER PRIMARY KEY,event_id TEXT,received_at TEXT,body TEXT)',1],
+  ['missing state','DELETE FROM ledger_state',0],
+  ['missing event','DELETE FROM event_log',0],
+  ['different event',"UPDATE event_log SET body='{}'",0],
+  ['missing records',`UPDATE ledger_state SET body=json_set(body,'$.records',json('{}'))`,0],
+  ['incomplete current','DROP TABLE event_log',1],
+  ['future','SELECT 1',99],
+  ['negative','SELECT 1',-1]
+ ] as const)('preserves file contents and journal mode for %s', (kind,damage,version)=>{
+  const dir=mkdtempSync(join(tmpdir(),'petigree-refuse-')),path=join(dir,'synthetic.sqlite');
+  try {
+   if(kind!=='foreign'){
+    const db=new Store(path);
+    try {
+     db.mutate({eventId:'event',expected:0,at:'2025-01-01T12:00:00Z',action:{type:'serve',id:'meal',petId:'demo',meal:'breakfast',offered:1,food:{id:'v1',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true}}});
+    }finally{db.close();}
+   }
+   const raw=new DatabaseSync(path);
+   try{raw.exec(`PRAGMA journal_mode=DELETE; PRAGMA user_version=${version}; ${damage}`);}finally{raw.close();}
+   const before=readFileSync(path);
+   expect(()=>new Store(path)).toThrow();
+   expect(readFileSync(path)).toEqual(before);
+  }finally{rmSync(dir,{recursive:true,force:true});}
  });
 });

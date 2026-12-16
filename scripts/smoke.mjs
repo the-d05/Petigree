@@ -8,16 +8,23 @@ import {randomUUID} from 'node:crypto';
 const dir=await mkdtemp(join(tmpdir(),'petigree-smoke-'));
 const origin='http://127.0.0.1:31987',password=randomUUID();
 const db=join(dir,'test.sqlite');
-const child=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:['ignore','pipe','pipe']});
 let logs='';
-for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{logs+=chunk;});
+function start(){
+ const service=spawn(process.execPath,['server.mjs'],{env:{...process.env,HOST:'127.0.0.1',PORT:'31987',ORIGIN:origin,PETIGREE_PASSWORD:password,PETIGREE_DB:db},stdio:['ignore','pipe','pipe']});
+ for(const stream of [service.stdout,service.stderr])stream.on('data',chunk=>{logs+=chunk;});
+ return service;
+}
+let child=start();
 const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
 const headers={origin,'content-type':'application/json'};
 async function request(path,options={}){return fetch(origin+path,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(5000)});}
-try{
+async function waitUntilReady(){
  let ready=false;
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready,'Service failed to start');
+}
+try{
+ await waitUntilReady();
  assert.equal((await fetch(origin+'/api/ledger')).status,401);
  const login=await request('/api/session/login',{method:'POST',headers:{authorization}});
  assert.equal(login.status,204);
@@ -42,6 +49,34 @@ try{
  assert.equal((await post({...event,action:{...event.action,food:{...event.action.food,kcalPerServing:900}}})).status,409);
  const first=await post(event);assert.equal(first.status,200);assert.equal((await first.json()).revision,1);
  assert.equal((await (await post(event)).json()).revision,1);
+ // Kill only this synthetic service after its commit, then interrupt a second
+ // writer with dirty pages in the WAL. Neither process gets a clean close.
+ await new Promise((resolve,reject)=>{
+  child.once('exit',(_,signal)=>signal==='SIGKILL'?resolve():reject(Error('Unexpected service exit')));
+  child.kill('SIGKILL');
+ });
+ assert((await stat(db+'-wal')).size>32);
+ const interrupted=spawnSync(process.execPath,['--input-type=module','-e',`
+  import {DatabaseSync} from 'node:sqlite';
+  import {statSync} from 'node:fs';
+  const path=process.argv[1],db=new DatabaseSync(path);
+  const before=statSync(path+'-wal').size;
+  db.exec("PRAGMA cache_size=4; BEGIN IMMEDIATE; DELETE FROM event_log; DELETE FROM settings; UPDATE ledger_state SET revision=999,body=zeroblob(1048576)");
+  if(statSync(path+'-wal').size<=before)throw Error('Expected dirty WAL pages');
+  process.kill(process.pid,'SIGKILL');
+ `,db],{timeout:10000});
+ assert.equal(interrupted.signal,'SIGKILL',interrupted.stderr.toString());
+ child=start();
+ await waitUntilReady();
+ assert.equal((await request('/api/ledger',{headers:{cookie:session}})).status,401);
+ const recovered=await request('/api/ledger');
+ assert.equal(recovered.status,200);
+ const afterCrash=await recovered.json();
+ assert.equal(afterCrash.revision,1);
+ assert.deepEqual(afterCrash.events.map(row=>row.id),[event.eventId]);
+ assert(afterCrash.records[event.action.id]);
+ assert.deepEqual(await (await post(event)).json(),afterCrash);
+ console.log('Committed write, interrupted transaction, session revocation and retry survived forced restart');
  const cursor={'x-petigree-after':JSON.stringify([1,event.eventId,null])};
  assert.equal((await fetch(origin+'/api/ledger',{headers:cursor})).status,401);
  const idle=await request('/api/ledger',{headers:cursor});

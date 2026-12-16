@@ -1,3 +1,4 @@
+import {initializeDatabase} from './database';
 import {maxDelta,type Cursor,type Delta} from '../domain/sync';
 import {randomUUID} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,16 +12,8 @@ export class Store {
  constructor(path: string) {
   if(path!==':memory:') mkdirSync(dirname(path),{recursive:true,mode:0o700});
   this.db=new DatabaseSync(path);
-  this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
-  const version=Number(this.db.prepare('PRAGMA user_version').get()!.user_version);
-  if(version>1){this.db.close();throw Error('Database schema is newer than this application');}
-  if(version===0){this.db.exec('BEGIN IMMEDIATE');try{
-  this.db.exec(`CREATE TABLE IF NOT EXISTS ledger_state (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT NOT NULL);
-   CREATE TABLE IF NOT EXISTS event_log (revision INTEGER PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, received_at TEXT NOT NULL, body TEXT NOT NULL);
-   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, body TEXT NOT NULL);`);
-  this.db.prepare('INSERT OR IGNORE INTO ledger_state VALUES(1,0,?)').run(JSON.stringify(emptyLedger()));
-  this.db.exec('PRAGMA user_version=1; COMMIT');
-  }catch(e){this.db.exec('ROLLBACK');this.db.close();throw e;}}
+  try{initializeDatabase(this.db);}
+  catch(error){this.db.close();throw error;}
  }
  revision():number {
   return Number(this.db.prepare('SELECT revision FROM ledger_state WHERE id=1').get()!.revision);

@@ -8,7 +8,7 @@ See [longevity evidence](longevity.md) for the new synchronization and history i
 4. E03. Confirm actual food label versions, measured units, planning preferences and reference range with the household.
 5. E04. Approve the backup lifecycle and device trust policy. Rehearse restoration with deletion reconciliation before reconnecting any live device.
 
-6. The [1/5/10-year benchmark](longevity.md) now covers database growth, API latency, sync bytes, memory, startup and concurrent writes. Follow up on write amplification, full cold loads, attachment and archived plan growth, crash simulation, and physical tablet limits. The storage schema remains at version 1.
+6. The [1/5/10-year benchmark](longevity.md) now covers database growth, API latency, sync bytes, memory, startup and concurrent writes. Follow up on write amplification, full cold loads, attachment and archived plan growth, host power loss, and physical tablet limits. The [storage drill](storage-recovery.md) covers application and SQLite writer interruption. The storage schema remains at version 1.
 7. The [backup cycle](scheduled-backups.md) is implemented. Real timer operation, disk pressure, missed runs, off-host restore, failure notification and household policy remain open. The [cross-browser review](visual-review.md) covers synthetic household, midnight and visual scenarios on Chromium, Firefox and WebKit. Extend offline and touch coverage beyond Chromium and assess the actual tablet and private artwork separately. Continue targeted refactoring only with behavior regression coverage.
 
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.
