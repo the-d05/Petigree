@@ -1,6 +1,6 @@
 # Release gates
 
-**Artwork on hold.** Leave sprite and image design until last and wait for the owner’s reference photos. See the [owner decision](product-baseline.md).
+**Artwork on hold.** Reference upload is complete; leave sprite and image design until last, after visual curation and owner approval. See the [owner decision](product-baseline.md).
 
 The [controlling baseline](product-baseline.md) and [criteria](acceptance.csv) govern scope. Each gate needs separate evidence. A passing workflow, a high count of tested criteria or a working installation alone cannot authorize live use. Use the [latest commit's jobs](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) and the [release record](release-candidate.md) together.
 
