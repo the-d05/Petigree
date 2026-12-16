@@ -1,3 +1,9 @@
+# Offline app-file substitution regression, December 16, 2026
+
+The preceding [2bf1bff](https://github.com/the-d05/Petigree/commit/2bf1bff8dfd47302f573c888711d01449a3e65d9) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49892841409). The new [worker validation](household-sync.md#tablet-setup-and-offline-restart) checks responses during installation, inspection, repair and cached reads rather than trusting cache-key presence. The regression simulates an HTTP 200 script substitution at a disposable gateway and a substituted cached script. Private trust and pending records must be unchanged by public repair.
+
+Local Node 24.24.0 type and worker checks, 172 unit tests and production build passed; the local production server returned the expected MIME types for the public shell, static files and compiled scripts. The local environment lacked an executable Chromium browser. Validate the new gateway browser scenario, package reproducibility and all other jobs against the new SHA in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation). A05.18 and A09.03 remain unverified until that evidence exists. Physical standalone launch, spoken controls, authorized staging, household calibration and backup policy, and approved artwork remain separate gates. No live data, artwork or deployment changes.
+
 # Tablet launch and offline file repair, December 16, 2026
 
 [be16481](https://github.com/the-d05/Petigree/commit/be1648149b34e658decb3c22bdcc5b8a8a2aa4b9) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49856249727). Its downloaded staging bundle matched the hosted archive checksum and independently logged manifest digest. Use the [replacement revision's run](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) and its own package for this change.

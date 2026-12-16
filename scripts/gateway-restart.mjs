@@ -10,7 +10,7 @@ export async function checkGatewayRestart(browser,origin,password){
  const backend=new URL(origin);
  assert.equal(backend.hostname,'127.0.0.1');
  const context=await browser.newContext();
- let mode='online',base,withheld=0;
+ let mode='online',base,withheld=0,substituted=0;
  const repairs=[];
  const gateway=createServer((req,res)=>{
   if(mode==='stalled'&&req.url==='/'){
@@ -21,14 +21,20 @@ export async function checkGatewayRestart(browser,origin,password){
   if(mode==='silent'&&req.url==='/api/session/status'){
    res.writeHead(503);res.end();return;
   }
-  if((mode==='changed-build'||mode==='repair')&&(req.url==='/offline-shell'||req.url.endsWith('.js'))){
+  // Only substitute public worker downloads, not the authenticated page's scripts.
+  if(mode==='substituted-script'&&req.url.startsWith('/_app/immutable/')&&req.url.endsWith('.js')&&!req.headers.cookie&&!req.headers.authorization){
+   substituted++;
+   res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
+   res.end('<html>Synthetic gateway error</html>');return;
+  }
+  if((mode==='substituted-script'||mode==='changed-build'||mode==='repair')&&(req.url==='/offline-shell'||req.url.endsWith('.js'))){
    repairs.push({path:req.url,authenticated:!!(req.headers.cookie||req.headers.authorization)});
    if(mode==='changed-build'&&req.url==='/offline-shell'){
     res.writeHead(200,{'content-type':'text/html','x-petigree-shell':'other-release'});
     res.end('<html>Other release</html>');return;
    }
   }
-  if(!['online','silent','changed-build','repair'].includes(mode)){
+  if(!['online','silent','changed-build','repair','substituted-script'].includes(mode)){
    const status=mode==='stalled'?503:mode;
    res.writeHead(status,{'content-type':'text/plain','cache-control':'no-store'});
    res.end('Synthetic gateway '+status);
@@ -58,7 +64,20 @@ export async function checkGatewayRestart(browser,origin,password){
   assert.equal(login.status(),204);
   const {name}=await (await context.request.get(base+'/api/profile')).json();
   let page=await context.newPage();
+  mode='substituted-script';
   await page.goto(base+'/');
+  await page.locator('.food:enabled').first().waitFor();
+  // The initial install must fail, despite the gateway returning HTTP 200.
+  // Wait for the failed registration rather than relying on a fixed delay.
+  for(let i=0;i<100&&!substituted;i++)await new Promise(resolve=>setTimeout(resolve,100));
+  assert(substituted>0,'Worker must encounter a substituted script during installation');
+  await page.waitForFunction(async()=>{
+   const registration=await navigator.serviceWorker.getRegistration();
+   return !registration||(!registration.installing&&!registration.waiting&&!registration.active);
+  },{},{timeout:10000});
+  assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false);
+  mode='online';
+  await page.reload();
   await page.locator('.food:enabled').first().waitFor();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await page.getByRole('button',{name:'Enable offline restart'}).click();

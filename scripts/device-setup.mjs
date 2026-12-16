@@ -33,6 +33,27 @@ export async function checkDeviceSetup(page,setMode){
  assert(await page.evaluate(async url=>!!await caches.match(url)&&!!await caches.match('/offline-shell'),chunk));
  assert.deepEqual(await localState(page),before);
 
+ // A cache key is not proof of a usable file. Simulate a gateway error
+ // previously cached as a successful script response and try repairing it
+ // through the same gateway before restoring the actual compiled script.
+ await page.evaluate(async url=>{
+  const name=(await caches.keys()).find(k=>k.startsWith('petigree-static-'));
+  await (await caches.open(name)).put(url,new Response('<html>Synthetic error</html>',{
+   headers:{'content-type':'text/html'}
+  }));
+ },chunk);
+ await button('Check offline setup').click();
+ await setup.getByText(/Offline app files missing/).waitFor();
+ setMode('substituted-script');
+ await button('Repair app files').click();
+ await setup.getByText(/Could not verify offline app files/).waitFor();
+ setMode('repair');
+ await button('Repair app files').click();
+ await present.waitFor();
+ setMode('online');
+ assert.match(await page.evaluate(async url=>(await caches.match(url)).headers.get('content-type'),chunk),/javascript/i);
+ assert.deepEqual(await localState(page),before);
+
  // A missing local copy must require explicit consent again. Repairing
  // public files or checking the cache must never grant feeding access.
  await page.evaluate(()=>new Promise((resolve,reject)=>{

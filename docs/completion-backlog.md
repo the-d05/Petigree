@@ -25,4 +25,6 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 
 11. [Gateway recovery](household-sync.md#gateway-outages-and-stalled-requests) has synthetic coverage for proxy outages, a stalled entry document, a missing acknowledgment and a refused queue write. Verify deadline choices with the actual proxy, tablet storage and large cold transfers. Installation and real storage eviction remain outside browser automation. A lost browser profile can still lose unsent changes.
 
+12. [Offline file validation](household-sync.md#tablet-setup-and-offline-restart) now rejects HTTP 200 HTML substitutions for scripts during worker installation and repair, and detects mismatched cached file types. Check the exact candidate Chromium gateway regression in hosted CI; byte-level tampering and later eviction are not established by metadata checks. Actual installed-device launch remains open.
+
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,be16481 passed all three jobs in run 49856249727. Check the current SHA in Actions.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,2bf1bff passed all three jobs in run 49892841409. Check the current SHA in Actions.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -184,3 +184,4 @@ A05.16,A05,Distinguish a refused local change from earlier queued records,+page.
 A05.17,A05,Restore the pending view when the ledger alone fails during startup,+page.svelte,gap,A partial outage could leave recording disabled,tested,queued-reconnect.mjs isolates a ledger 503 before recovery.
 A06.13,A06,Stop queued delivery after access ends and honor private gateway denials,api-fetch.ts and replay.ts,gap,Access could expire while waiting for queue access,tested,replay.test.ts and api-fetch.test.ts cover access loss during storage reads and denied startup.
 N07.08,N07,Pause feeding projections while local and server records conflict,plan-context.ts,gap,An incomplete ledger could still produce a preview,tested,plan-context.test.ts and selective-conflict-browser.mjs cover withholding and recovery.
+A05.18,A05,Reject substituted public files during installation and repair and detect unusable cache entries,service-worker.ts and public-file.ts,gap,Cache key presence could conceal gateway error HTML,unverified,public-file.test.ts passed. Chromium gateway-restart.mjs and device-setup.mjs require hosted confirmation on this revision.

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import {immutable,assets as files} from '$app/manifest';
 import {version} from '$app/env';
+import {validPublicFile} from './lib/client/public-file';
 const worker=globalThis as unknown as ServiceWorkerGlobalScope;
 const cacheName='petigree-static-'+version;
 const assets=[...immutable,...files].map(file=>'/'+file.path).filter(path=>!path.endsWith('.map'));
@@ -9,24 +10,33 @@ const required=[shell,...assets];
 const gatewayErrors=new Set([502,503,504]);
 
 worker.addEventListener('install',event=>{
- // A redirect to a sign-in page must never become the offline shell.
- const requests=required.map(path=>new Request(path,{credentials:'omit',redirect:'error'}));
- event.waitUntil(caches.open(cacheName).then(async cache=>{
-  await cache.addAll(requests);
-  if(!validShell(await cache.match(shell)))throw Error('Offline shell version mismatch');
- }));
+ // Refuse an incomplete or substituted public bundle before activation.
+ event.waitUntil(caches.open(cacheName).then(cache=>downloadFiles(cache,required)));
 });
 worker.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('petigree-static-')&&key!==cacheName)await caches.delete(key);await worker.clients.claim();})());});
 
-function validShell(response:Response|undefined){
- return response?.status===200&&response.headers.get('X-Petigree-Shell')===version&&
-  response.headers.get('content-type')?.startsWith('text/html');
+async function missingFiles(cache:Cache){
+ const missing:string[]=[];
+ for(let i=0;i<required.length;i+=6){
+  const group=required.slice(i,i+6);
+  const bad=await Promise.all(group.map(async path=>validPublicFile(path,await cache.match(path),version)?undefined:path));
+  for(const path of bad)if(path)missing.push(path);
+ }
+ return missing;
 }
 
-async function missingFiles(cache:Cache){
- const keys=new Set((await cache.keys()).map(request=>request.url));
- const hasShell=validShell(await cache.match(shell));
- return required.filter(path=>path===shell?!hasShell:!keys.has(new URL(path,worker.location.origin).href));
+// Use the same validation during first install and repair. Never populate
+// the cache from a redirected, authenticated or incorrectly typed response.
+async function downloadFiles(cache:Cache,paths:string[],signal?:AbortSignal){
+ const requests=paths.map(path=>new Request(path,{credentials:'omit',redirect:'error',cache:'no-store',signal}));
+ for(let i=0;i<requests.length;i+=6){
+  await Promise.all(requests.slice(i,i+6).map(async request=>{
+   const response=await fetch(request);
+   const path=new URL(request.url).pathname;
+   if(!validPublicFile(path,response,version))throw Error('Unexpected offline file');
+   await cache.put(request,response);
+  }));
+ }
 }
 
 // Repair only entries from this worker's public manifest. A tab cannot
@@ -39,18 +49,7 @@ async function inspectFiles(repair:boolean){
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),12000);
  try{
-  for(let i=0;i<missing.length;i+=6){
-   await Promise.all(missing.slice(i,i+6).map(async path=>{
-    const response=await fetch(path,{credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal});
-    const mime=response.headers.get('content-type')?.split(';')[0].toLowerCase();
-    if(response.status!==200||!mime||
-       (path===shell&&!validShell(response))||
-       (path.endsWith('.js')&&!['application/javascript','text/javascript'].includes(mime))||
-       (path.endsWith('.css')&&mime!=='text/css')||
-       (mime==='text/html'&&path!==shell&&!path.endsWith('.html')))throw Error('Unexpected offline file');
-    await cache.put(path,response);
-   }));
-  }
+  await downloadFiles(cache,missing,controller.signal);
   return (await missingFiles(cache)).length?'missing':'present';
  }finally{clearTimeout(timer);controller.abort();}
 }
@@ -67,7 +66,7 @@ worker.addEventListener('message',event=>{
 async function fallback(path:string){
  const cache=await caches.open(cacheName);
  const response=await cache.match(path);
- if(response&&(path!==shell||validShell(response)))return response;
+ if(response&&validPublicFile(path,response,version))return response;
  return new Response('Offline',{status:503});
 }
 
@@ -110,5 +109,5 @@ worker.addEventListener('fetch',event=>{
  }
  if(!assets.includes(url.pathname))return;
  // Never cache private HTML, API responses or credentials.
- event.respondWith((async()=>{const cache=await caches.open(cacheName);return await cache.match(request)||fetch(request);})());
+ event.respondWith((async()=>{const cache=await caches.open(cacheName);const cached=await cache.match(request);return cached&&validPublicFile(url.pathname,cached,version)?cached:fetch(request);})());
 });
