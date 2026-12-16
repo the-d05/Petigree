@@ -1,3 +1,9 @@
+# Preserve offline work across delayed review and opt-in, December 16, 2026
+
+[dd2775f](https://github.com/the-d05/Petigree/commit/dd2775f1956604ecef4c1697907128e0daf6acb3) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49918554845). Its trial package predates the [review and opt-in fixes](household-sync.md#expiry-during-a-discard-decision). Expiry during a confirmed review could previously allow local deletion after access ended. A late opt-in could also overwrite newer trusted data in another tab.
+
+Local Node 24.24.0 checks passed with 178 unit tests, type and worker checks, production build, forced restart, synthetic backup and restore, and HTTPS regression. Check [hosted validation](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) for the transaction-abort browser test and reproducibility on this revision. No schema, deployment, credential or artwork changes. The [remaining acceptance work](completion-backlog.md) still includes the actual tablet, proxy, storage and household decisions.
+
 # Offline-file qualification and placeholder approval, December 16, 2026
 
 [Application revision d6249d0](https://github.com/the-d05/Petigree/commit/d6249d019b05460462e12e71300dca510f80b081) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49917860042), including 172 unit tests, the reproducible runtime comparison, synthetic HTTPS, Chromium (including the gateway repair and credential assertions), Firefox and WebKit. The candidate package was retained. The [acceptance matrix](acceptance.csv) records 176 tested mandatory criteria of 184, plus A09.03 upon successful hosted validation of the exact replacement SHA. This documentation update does not change the application. Verify the current [CI run and staging candidate](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) before staging.

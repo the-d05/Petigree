@@ -152,3 +152,18 @@ it('requires fresh opt-in for copies that predate server-bounded trust',()=>{
  expect(usableSnapshot({...copy,sessionBound:true})).toBe(true);
  expect(usableSnapshot({...copy,sessionBound:true,expires:Date.now()+86400000})).toBe(false);
 });
+
+it('cannot roll back a newer trusted tab when a delayed opt-in finishes',()=>{
+ const action={type:'serve' as const,id:'a',petId:'default',meal:'breakfast' as const,offered:1,
+  food:{id:'v',category:'pate' as const,verified:true,adequacy:'complete' as const,kcalPerServing:30}};
+ const ledger=execute(emptyLedger(),action,'first',request.at);
+ const saved={sessionBound:true as const,ledger,profile:{revision:2},expires:Date.now()+5000,completeDays:[]};
+ const next={...saved,expires:saved.expires+5000};
+ expect(mergeSnapshot(saved,{...next,ledger:emptyLedger()},true)).toBeUndefined();
+ expect(mergeSnapshot(saved,{...next,profile:{revision:1}},true)).toBeUndefined();
+ const fork=execute(emptyLedger(),action,'other',request.at);
+ expect(()=>mergeSnapshot(saved,{...next,ledger:fork},true)).toThrow(/differs/);
+ expect(mergeSnapshot(saved,next,true)).toBe(next);
+ expect(mergeSnapshot({...saved,expires:0},next,true)).toBe(next);
+ expect(mergeSnapshot(undefined,next,true)).toBe(next);
+});

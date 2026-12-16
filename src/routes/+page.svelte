@@ -5,7 +5,8 @@
  import {accessDenied,apiFetch} from '#lib/client/api-fetch';
  import {feedingStatus} from '#lib/client/sync-status';
  import {loadHousehold} from '#lib/client/household-load';
- import {replay,withQueueLock} from '#lib/client/replay';
+ import {replay} from '#lib/client/replay';
+ import {commitReview,reviewLedger,type PendingReviewState} from '#lib/client/review-session';
  import {containFocus,revealFocus} from '#lib/client/focus';
  import FeedingRetention from '#lib/components/FeedingRetention.svelte';
  import PendingReview from '#lib/components/PendingReview.svelte';
@@ -29,7 +30,7 @@
  const access=sessionWindow(lockExpiredView,expiredSession);
  import FoodSprite from '#lib/components/FoodSprite.svelte';
  import CatSprite from '#lib/components/CatSprite.svelte';
- import {enqueue,pending,HistoryDiverged,checkHistory,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,retireSnapshot,type Pending} from '#lib/client/outbox';
+ import {enqueue,pending,HistoryDiverged,pullLedger,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,retireSnapshot,type Pending} from '#lib/client/outbox';
  import {adjustRing,snapRing} from '#lib/domain/radial';
  import {feedingSequence,emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal} from '#lib/domain/nutrition';
@@ -44,7 +45,7 @@
  let busy=$state(false);
  let queued=$state(0), blocked=$state(false), recovery=$state(false), reconnecting=$state(false);
  let syncError=$state('');
- let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
+ let pendingReview=$state.raw<PendingReviewState|null>(null);
  let confirmed=$state.raw<Ledger>(emptyLedger());
  import {displayedPlan,type RecordedPlan} from '#lib/domain/plan-context';
  let profileRevision=$state(0);
@@ -378,41 +379,37 @@
   if(!blocked||recovery||busy||!ready||!navigator.onLine)return;
   busy=true;
   try{
-   const response=await apiFetch('/api/ledger');
-   if(accessDenied(response)){await expiredSession();return;}
-   if(!response.ok)throw Error('Server unavailable. Pending records retained.');
-   const base=checkHistory(confirmed,await response.json() as Ledger);
+   const base=await reviewLedger(confirmed,access.check);
+   if(!base)return;
    const entries=await pending();
+   if(!access.check())return;
    checkQueueHistory(base,entries);
    pendingReview={base,entries};
    error='';
-  }catch(e){if(e instanceof HistoryDiverged)requireRecovery(e);else error=String(e);}
-  finally{busy=false;}
+  }catch(e){
+   if(e instanceof SessionExpired){await expiredSession();return;}
+   if(e instanceof HistoryDiverged)requireRecovery(e);else error=String(e);
+  }finally{busy=false;}
  }
  async function applyPendingReview(discarded:string[]){
   const current=pendingReview;
-  if(!current||busy||!navigator.onLine)return;
+  if(!current||busy||!navigator.onLine||!access.check())return;
   busy=true;
   try{
-   await withQueueLock(async()=>{
-    if(endingSession)return;
-    const response=await apiFetch('/api/ledger');
-    if(accessDenied(response)){await expiredSession();return;}
-    if(!response.ok)throw Error('Server unavailable. Pending records retained.');
-    const latest=checkHistory(current.base,await response.json() as Ledger);
-    if(latest.generation!==current.base.generation||latest.revision!==current.base.revision)
-     throw Error('Server history changed. Review again.');
-    await replaceReviewed(current.entries,latest,discarded);
-    pendingReview=null;
-    acceptLedger(latest);blocked=false;error='';syncError='';
-    project(await pending());
-   });
+   const active=()=>access.check()&&pendingReview===current;
+   const latest=await commitReview(current,discarded,active);
+   if(!latest)return;
+   const remaining=await pending();
+   if(!active())return;
+   pendingReview=null;
+   acceptLedger(latest);blocked=false;error='';syncError='';
+   project(remaining);
   }catch(e){
    pendingReview=null;
+   if(e instanceof SessionExpired){await expiredSession();return;}
    if(e instanceof HistoryDiverged)requireRecovery(e);else error=String(e);
    return;
-  }
-  finally{busy=false;}
+  }finally{busy=false;}
   await flush();
  }
  async function refreshBlocked(){

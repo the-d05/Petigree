@@ -27,4 +27,6 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 
 12. [Offline file validation](household-sync.md#tablet-setup-and-offline-restart) now rejects HTTP 200 HTML substitutions for scripts during worker installation and repair, and detects mismatched cached file types. The Chromium regression passed in [run 49917860042](https://github.com/the-d05/Petigree/actions/runs/49917860042) at d6249d0. Byte-level tampering and later eviction are not established by metadata checks. Actual installed-device launch remains open.
 
+13. [Conflict review at session expiry](household-sync.md#expiry-during-a-discard-decision) addresses a potential local discard after the browser locked. Verify the Chromium transaction-abort case on the published revision. On the tablet, repeat with a suspended window and a second tab. Check that a delayed opt-in cannot replace a newer copy. The earlier dd2775f download predates these changes.
+
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

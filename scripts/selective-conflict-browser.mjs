@@ -94,6 +94,36 @@ export async function testSelectiveConflict(browser,origin,password){
   assert.equal((await read()).revision,server.revision);
   await review.click();
   await region.locator('fieldset').filter({hasText:'Offer 1 Licky'}).getByRole('checkbox').check();
+  // Expire the *local* session after the server recheck, at the last
+  // IndexedDB read before discard. Keep the real cookie for a fresh reload.
+  await page.evaluate(()=>{
+   const get=IDBObjectStore.prototype.get;
+   IDBObjectStore.prototype.get=function(...args){
+    const request=get.apply(this,args);
+    const tx=this.transaction;
+    if(this.name==='snapshot'&&tx.mode==='readwrite'&&tx.objectStoreNames.contains('requests')){
+     IDBObjectStore.prototype.get=get;
+     request.addEventListener('success',()=>{
+      const now=Date.now;
+      Date.now=()=>now()+13*60*60*1000;
+     },{once:true});
+     tx.addEventListener('abort',()=>{window.expiredReviewAborted=true;});
+    }
+    return request;
+   };
+  });
+  page.once('dialog',dialog=>dialog.accept());
+  await apply.click();
+  await page.getByRole('alert').filter({hasText:'Session ended'}).waitFor({timeout:5000});
+  await page.waitForFunction(()=>window.expiredReviewAborted===true,null,{timeout:5000});
+  assert.deepEqual(await queue(),changedQueue,'Expiry must preserve both complete queue payloads');
+  assert.equal((await read()).revision,server.revision);
+  await page.reload();
+  await review.click({timeout:15000});
+  await region.getByRole('alert').filter({hasText:'Serving predates a later serving'}).waitFor();
+  assert.equal(await region.getByRole('checkbox',{checked:true}).count(),0);
+  assert.deepEqual(await queue(),changedQueue);
+  await region.locator('fieldset').filter({hasText:'Offer 1 Licky'}).getByRole('checkbox').check();
   page.once('dialog',dialog=>dialog.accept());
   await apply.click();
   await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached',timeout:15000});

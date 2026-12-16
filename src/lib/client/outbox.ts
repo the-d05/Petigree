@@ -143,7 +143,7 @@ async function commitQueue(ledger:Ledger,read:(store:IDBObjectStore)=>IDBRequest
 async function guarded<T>(name:string,read:(store:IDBObjectStore)=>IDBRequest,apply:(store:IDBObjectStore,value:unknown)=>T){
  const db=await openDb();
  try{return await new Promise<T>((resolve,reject)=>{
-  const tx=db.transaction(name,'readwrite'),store=tx.objectStore(name),request=read(store);
+  const tx=db.transaction(name,'readwrite',{durability:'strict'}),store=tx.objectStore(name),request=read(store);
   let result:T;
   request.onsuccess=()=>{try{result=apply(store,request.result);}catch(e){tx.abort();reject(e);}};
   tx.oncomplete=()=>resolve(result);
@@ -174,7 +174,18 @@ export function mayRefresh(current:OfflineSnapshot<unknown>|undefined,next:Offli
 // revision counters, and never carry an attestation across a mismatched pair.
 type CachedProfile={revision?:number};
 export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P>|undefined,next:OfflineSnapshot<P>,enable=false){
- if(!current||enable)return mayRefresh(current,next,enable)?next:undefined;
+ if(enable){
+  if(!mayRefresh(current,next,true))return;
+  // Another tab may have opted in or acknowledged a write after this tab's
+  // refresh. Even explicit consent cannot replace newer or divergent data.
+  if(current&&usableSnapshot(current)){
+   if(current.ledger.revision>next.ledger.revision||
+      (current.profile.revision??0)>(next.profile.revision??0))return;
+   checkHistory(current.ledger,next.ledger);
+  }
+  return next;
+ }
+ if(!current)return;
  if(current.expires!==next.expires||!validTrust(current.expires)||current.ledger.generation!==next.ledger.generation)return;
  const olderLedger=next.ledger.revision<current.ledger.revision;
  if(olderLedger)checkHistory(next.ledger,current.ledger);
@@ -245,11 +256,14 @@ export function sameReviewed(actual:Pending[],reviewed:Pending[]){
  return actual.length===reviewed.length&&byId.size===reviewed.length&&
   actual.every(row=>byId.get(row.eventId)===JSON.stringify(row));
 }
-export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonly string[]){
+export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonly string[],active:()=>boolean){
  const review=reviewPending(base,reviewed,discarded);
  if(review.unresolved)throw new SyncConflict('Resolve each remaining conflict before applying the review.');
  return commitQueue(base,s=>s.getAll(),(store,rows)=>{
   if(!sameReviewed(rows as Pending[],reviewed))throw Error('Pending records changed. Review again.');
+  // The session may end while opening IndexedDB or waiting for another
+  // transaction. Abort both stores before issuing any destructive request.
+  if(!active())throw new SessionExpired();
   for(const row of review.rows){
    if(row.status==='discard'||row.status==='acknowledged')store.delete(row.request.eventId);
   }
