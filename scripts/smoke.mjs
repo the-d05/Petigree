@@ -158,10 +158,48 @@ try{
  const futureDb=join(dir,'futureDb.sqlite');
  await copyFile(snapshotPath,futureDb);
  const newer=new DatabaseSync(futureDb);
- newer.exec('PRAGMA user_version=2');
+ newer.exec('PRAGMA user_version=3');
  newer.close();
  assert.match(refuseBackup(join(dir,'invalid.sqlite'),futureDb),/Unsupported Petigree backup schema/);
  await assert.rejects(stat(join(dir,'invalid.sqlite')),{code:'ENOENT'});
+ // Verify both archive formats on private copies. Repeated historical plan IDs
+ // must remain ordered, and a malformed second row must prevent publication.
+ const legacy=join(dir,'legacy.sqlite');
+ await copyFile(snapshotPath,legacy);
+ const sourceCopy=new DatabaseSync(legacy);
+ const plans=[snapshot,beforeBackup];
+ try{
+  assert.equal(sourceCopy.prepare('PRAGMA user_version').get().user_version,2);
+  assert.deepEqual(sourceCopy.prepare('SELECT body FROM plan_archive ORDER BY seq').all().map(r=>JSON.parse(r.body)),plans);
+  sourceCopy.exec('DROP TABLE plan_archive; PRAGMA user_version=1');
+  sourceCopy.prepare("INSERT INTO settings VALUES('plan-snapshots',?)").run(JSON.stringify([...plans,snapshot]));
+ }finally{sourceCopy.close();}
+ const legacyBackup=join(dir,'legacy-backup.sqlite');
+ const legacyResult=spawnSync(process.execPath,['scripts/backup.mjs',legacyBackup],{env:{PETIGREE_DB:legacy},encoding:'utf8'});
+ assert.equal(legacyResult.status,0,legacyResult.stderr);
+ const v1=new DatabaseSync(legacyBackup,{readOnly:true});
+ try{
+  const row=v1.prepare("SELECT body FROM settings WHERE key='plan-snapshots'").get();
+  assert.deepEqual(JSON.parse(row.body),[...plans,snapshot]);
+ }finally{v1.close();}
+ for(const [name,source,damage] of [
+  ['legacy-shape',legacy,"UPDATE settings SET body='{}' WHERE key='plan-snapshots'"],
+  ['legacy-payload',legacy,"UPDATE settings SET body=json_remove(body,'$[1].zone') WHERE key='plan-snapshots'"],
+  ['legacy-json',legacy,"UPDATE settings SET body='[' WHERE key='plan-snapshots'"],
+  ['current-payload',snapshotPath,"UPDATE plan_archive SET body=json_set(body,'$.result.feasible','true') WHERE seq=(SELECT max(seq) FROM plan_archive)"],
+  ['mixed-current',snapshotPath,"INSERT INTO settings VALUES('plan-snapshots','[]')"],
+  ['mixed-legacy',snapshotPath,'PRAGMA user_version=1'],
+  ['missing-index',snapshotPath,'DROP INDEX plan_feasible_by_day']
+ ]){
+  const corrupt=join(dir,name+'.sqlite'),target=join(dir,name+'-backup.sqlite');
+  await copyFile(source,corrupt);
+  const raw=new DatabaseSync(corrupt);
+  try{raw.exec(damage);}finally{raw.close();}
+  const before=await readFile(corrupt);
+  assert.match(refuseBackup(target,corrupt),/Petigree plan archive/);
+  await assert.rejects(stat(target),{code:'ENOENT'});
+  assert.deepEqual(await readFile(corrupt),before);
+ }
  const workingCopy=join(dir,'working.sqlite');
  await copyFile(snapshotPath,workingCopy);
  const restoreOrigin='http://127.0.0.1:31989';
@@ -179,6 +217,8 @@ try{
   assert.equal(recoveredFile.status,200);
   const {createHash}=await import('node:crypto');
   assert.equal(createHash('sha256').update(Buffer.from(await recoveredFile.arrayBuffer())).digest('hex'),preserved.sha256);
+  const restoredArchive=await fetch(restoreOrigin+'/api/export',{headers:{cookie:restoreCookie}});
+  assert.deepEqual((await restoredArchive.json()).planSnapshots,plans);
   const recoveredPlan=await fetch(restoreOrigin+'/api/plan',{method:'POST',headers:{cookie:restoreCookie,origin:restoreOrigin}});
   assert.equal((await recoveredPlan.json()).id,beforeBackup.id);
   const restoredCare=await fetch(restoreOrigin+'/api/care',{headers:{cookie:restoreCookie}});assert.equal((await restoredCare.json())[0].id,correction.id);

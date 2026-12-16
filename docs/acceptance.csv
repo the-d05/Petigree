@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,14eb4b3 passed all three jobs in run 49746865393. Check the replacement SHA in Actions.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,5cf5cda passed all three jobs in run 49749012818. Check the new SHA in Actions.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -161,3 +161,9 @@ A05.09,A05,Show feeding synchronization state without reporting queued work as c
 A05.10,A05,Bounded groups preserve unrelated requests and remain idempotent on retry,store.ts,gap,Separate full ledger rewrite per entry,tested,sync.test.ts and interrupted-ack.mjs and replay-benchmark.md cover rollback after partial work and restart.
 A06.09,A06,Session denial outranks a simultaneous connection failure,household-load.ts,gap,First error could permit cached access,tested,household-load.test.ts and session-recovery.mjs cover both endpoint orders and clearing the trusted copy.
 A08.11,A08,Prevent extending a restored history with a divergent cursor,sync.ts,gap,POST cursor checked only after mutation,tested,smoke.mjs and sync.test.ts cover malformed and divergent cursors and unchanged stored data.
+A08.12,A08,Upgrade the ordered plan archive without losing prior decisions or duplicates,plan-archive.ts,gap,All plans shared one JSON setting,tested,plan-archive.test.ts covers two opens and rollback on a malformed later row.
+A08.13,A08,Verify archived decisions in backup and restoration across schema versions,verify-ledger.mjs,gap,Plan payloads not verified,tested,smoke.mjs checks both formats and rejects malformed and mixed archives before publication.
+N07.06,N07,Select the last feasible plan for the requested household day and zone from indexed history,plan-store.ts,gap,Full archive scan,tested,plan-archive.test.ts and longevity.mjs exercise order and unchanged-input reuse.
+A06.10,A06,Invalidate device access after a denied care write,private-request.ts,gap,Generic error until next refresh,tested,private-request.test.ts and household.mjs denied write on trusted device.
+A05.11,A05,Reopen and reconnect one local feeding after ten synthetic years,browser-longevity.mjs,gap,Long-history UI unmeasured,tested,plan-archive.md covers Chromium offline reload and exactly one added revision.
+A10.03,A10,Final sprite and image design follows owner reference photos,product-baseline.md,external,Owner decision,external,Design held until the last phase and receipt of reference photos. Existing generic art is temporary.

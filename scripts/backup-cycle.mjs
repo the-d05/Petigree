@@ -3,7 +3,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {verifyLedger} from './verify-ledger.mjs';
+import {verifyLedger,verifyPlanArchive} from './verify-ledger.mjs';
 import {createReadStream} from 'node:fs';
 import {mkdir,lstat,mkdtemp,link,rm,readdir,copyFile,open,unlink,realpath} from 'node:fs/promises';
 import {join,resolve,isAbsolute,sep} from 'node:path';
@@ -37,7 +37,7 @@ function verifyCopy(path){
  const db=new DatabaseSync(path);
  try{
   requireValid(db.prepare('PRAGMA integrity_check').get().integrity_check==='ok');
-  requireValid(db.prepare('PRAGMA user_version').get().user_version===1);
+  verifyPlanArchive(db);
   const setting=db.prepare('SELECT body FROM settings WHERE key=?');
   requireValid(!setting.get('sessions'));
   verifyLedger(db);

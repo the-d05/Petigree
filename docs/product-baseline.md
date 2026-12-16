@@ -1,5 +1,7 @@
 # Petigree product baseline
 
+**Owner decision, December 16, 2026.** Save all sprite and image design for the final phase. Wait for reference photos from the owner before creating or revising any artwork. The generic sprites in [5cf5cda](https://github.com/the-d05/Petigree/commit/5cf5cda9f00eb284008204e8cd6b11487636e1a1) are placeholders. Continue functional layout and accessibility checks with existing assets. Keep photos out of the repository and test fixtures.
+
 Status: proposed final predevelopment baseline; implementation and clinical validation pending. This document is the controlling specification for new implementation, superseding conflicting older interaction designs. Earlier documents retain decision history. Freeze feature expansion until core testing provides evidence of a defect or unmet requirement.
 
 ## Principles

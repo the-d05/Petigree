@@ -2,7 +2,7 @@
  import {onMount} from 'svelte';
  type Item={id:string;at:string;title:string;kind:string;dueAt:string|null};
  type Preview={token:string;records:number;attachments:number;entries:{title:string;kind:string;at:string;reminder:boolean}[];documents:string[];cutoff:string|null};
- let {zone,afterDelete}:{zone:string;afterDelete:()=>void}=$props();
+ let {requestPrivate,zone,afterDelete}:{requestPrivate:typeof fetch;zone:string;afterDelete:()=>void}=$props();
  let items=$state<Item[]>([]);
  let saved=$state<number|null>(null),revision=0;
  let days=$state<number|undefined>();
@@ -23,7 +23,7 @@
   if(method==='DELETE'&&(!preview||!confirmed||!preview.records)){busy=false;return;}
   reset();
   try{
-   const response=await fetch('/api/retention',{method,...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+   const response=await requestPrivate('/api/retention',{method,...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
    if(!response.ok)throw Error(response.status===409?'Preview expired or records changed. Reload and review again.':'Request failed. Reload and check saved records.');
    if(method==='POST'){
     preview=await response.json();
@@ -40,7 +40,7 @@
     if(method==='PUT')message='Retention preference saved. No records deleted.';
    }
    if(method==='GET'||deleted){
-    const care=await fetch('/api/care');
+    const care=await requestPrivate('/api/care');
     if(!care.ok)throw Error('Could not refresh care records.');
     items=await care.json();
     ready=true;

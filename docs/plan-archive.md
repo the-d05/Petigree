@@ -1,0 +1,33 @@
+# Plan archive and offline browser longevity
+
+Synthetic Linux measurements on Node 24.24.0. Each duration is one observation on a shared runner unless indicated. These are development measurements, with no household data or live infrastructure. Compare the [service study](longevity.md) and [correction replay](replay-benchmark.md) for different workloads.
+
+## Archived plans
+
+The [fixture](../scripts/household-fixture.mjs) adds a saved planning result after each feeding event. It reuses equivalent synthetic planner inputs with the same elapsed meals, servings and previous selection. IDs have production widths. This tests storage volume and access patterns. It does not reconstruct the exact dietary history of a household.
+
+The [previous implementation](https://github.com/the-d05/Petigree/blob/5cf5cda9f00eb284008204e8cd6b11487636e1a1/src/lib/server/plan-store.ts) parsed the entire archive and replaced it when recording a new plan. The [indexed archive](../src/lib/server/plan-archive.ts) appends one row under the same transaction as input evaluation. It reads the most recent plan and the most recent feasible plan in the same zone and day. The planner algorithm, input key and previous-plan tie breaker are unchanged. Export still returns the complete ordered history. Feeding deletion includes every plan in the preview and clears all rows in the same transaction.
+
+| Years | Plans before write | Legacy DB bytes | Indexed DB bytes | First plan ms, legacy to indexed | Peak server KiB, legacy to indexed |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3,650 | 12,521,472 | 13,438,976 | 121.0 to 40.7 | 122,236 to 114,180 |
+| 5 | 18,260 | 62,787,584 | 67,354,624 | 1,012.3 to 296.6 | 358,844 to 290,196 |
+| 10 | 36,530 | 125,902,848 | 135,036,928 | 1,798.6 to 540.6 | 526,976 to 380,932 |
+
+The ten-year archive occupied 42,407,459 bytes as a single JSON array. The new database used about 7.3% more space before startup. Each run required exactly one committed concurrent feeding change, one rejected competing change, and one new plan across three identical plan requests. These are freshly seeded database sizes excluding WAL. A migrated file may also retain free pages. The measurements exclude upgrade time and disk headroom for the conversion. [Migration and recovery](storage-recovery.md) cover the transaction boundary.
+
+Reproduce after installing locked dependencies and building. Run `PETIGREE_ARCHIVE=1 node scripts/longevity.mjs`. For the old format, copy this study's longevity and household fixture scripts into an isolated checkout of 5cf5cda and build there. The fixture detects the storage format. Both runs use loopback and delete only their generated temporary directories.
+
+## Trusted restart on Chromium
+
+Run `node scripts/browser-longevity.mjs` after building and installing the pinned Chromium. The [browser runner](../scripts/browser-longevity.mjs) uses a fresh context at 800 by 1100 for each duration, with the feeding and care fixture and no bulk plan archive. Authentication and service startup precede the cold page timer. Timers include the requested UI action, readiness and two animation frames. Network loss uses the browser context's offline switch. The test requires the projected offer after reload, exactly one new server revision and the correct category on reconnect.
+
+| Years | Cold page ms | Journal ms | Next 25 ms | Trust ms | Offline offer ms | Offline reload ms | Reconnect ms | Used JS heap after reload MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 519 | 149 | 67 | 142 | 135 | 134 | 350 | 17.4 |
+| 5 | 1,503 | 200 | 67 | 280 | 192 | 317 | 1,958 | 48.6 |
+| 10 | 2,763 | 300 | 67 | 683 | 296 | 433 | 2,647 | 100.6 |
+
+Chromium 141.0.7390.37. The ten-year history contains 36,530 feeding events and 521 care observations. The heap sample is neither peak memory nor total browser memory. In a preliminary run with redundant trusted-copy reads and writes, reload took 1,000 ms and reconnect took 4,915 ms. A reconnect now keeps its confirmed cursor and skips saving unchanged profile data. The failure path still reads the current trust record after checking for session denial. Times vary with runner load. These samples cannot establish a latency guarantee.
+
+Full cold transfer, complete ledger rewrites per committed group, large documents, competing tabs on a memory-constrained tablet, device eviction and real storage failure remain limits. The fixture does not establish that a physical tablet or unprivileged container meets the household's performance expectations.

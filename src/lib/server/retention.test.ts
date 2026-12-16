@@ -1,3 +1,4 @@
+import {currentPlan} from './plan-store';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {Store} from './store';
 import {addCare,careRecords,careAudit} from './care';
@@ -71,7 +72,7 @@ it('erases the whole feeding ledger and derivatives atomically, preserving care 
  const request={eventId:'old-event',at:'2020-01-01T12:00:00Z',expected:0,action:{type:'serve' as const,id:'old-serving',petId:'default',meal:'breakfast' as const,offered:1,food:{id:'v1',category:'pate' as const,kcalPerServing:32,adequacy:'complete' as const,verified:true}}};
  db.mutate(request);
  db.setSetting('complete-days',{'2020-01-01':{revision:1,zone:'UTC'}});
- db.setSetting('plan-snapshots',[{id:'plan'}]);
+ currentPlan();
  const p=previewFeeding('device');expect(p).toMatchObject({records:1,events:1,plans:1,markedDays:1});
  expect(removeFeeding(p.token,'other')).toBe(false);
  const setter=vi.spyOn(db,'setSetting').mockImplementationOnce(()=>{throw Error('simulated reset failure');});
@@ -79,7 +80,7 @@ it('erases the whole feeding ledger and derivatives atomically, preserving care 
  expect(db.read().events).toHaveLength(1);
  expect(removeFeeding(p.token,'device')).toBe(true);
  const fresh=db.read();expect(fresh.revision).toBe(2);expect(fresh.events).toEqual([]);expect(Object.keys(fresh.records)).toEqual([]);expect(fresh.generation).toBeTruthy();
- expect(db.setting('complete-days',null)).toEqual({});expect(db.setting('plan-snapshots',null)).toEqual([]);
+ expect(db.setting('complete-days',null)).toEqual({});expect(db.plans.all()).toEqual([]);
  expect(careAudit()).toEqual([care]);expect(feedingRemovals()[0]).toMatchObject({records:1,events:1,plans:1,markedDays:1});
  expect(()=>db.mutate({...request,expected:fresh.revision})).toThrow('generation conflict');
  expect(removeFeeding(p.token,'device')).toBe(false);
@@ -94,7 +95,7 @@ it('rejects changed feeding previews, expired tokens, and second use after reset
  db.mutate({eventId:'observe',at:'2020-01-01T13:00:00Z',expected:1,action:{type:'observe',id:'s',consumed:0.5}});
  expect(removeFeeding(stale.token,'device')).toBe(false);
  const stalePlan=previewFeeding('device');
- db.setSetting('plan-snapshots',[{id:'new-plan'}]);
+ currentPlan();
  expect(removeFeeding(stalePlan.token,'device')).toBe(false);
  vi.useFakeTimers();
  const expired=previewFeeding('device');vi.advanceTimersByTime(300001);

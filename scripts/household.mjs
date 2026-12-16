@@ -185,6 +185,12 @@ try{
  await page.getByText(/Estimated food moisture: 12 mL/).waitFor();
  assert(!((await page.locator('body').innerText()).includes('Estimated food moisture: 0 mL')));
  await checkQueuedReconnect(page,origin);
+ // A failed private write must expire local access before the next poll.
+ await button('Care').click();
+ await page.getByLabel('Title',{exact:true}).fill('Synthetic expired session');
+ await page.route(origin+'/api/care',route=>route.fulfill({status:401,body:''}));
+ await button('Record').click();
+ await page.waitForURL(origin+'/login',{timeout:4000});
  await checkSessionRecovery(browser,origin,password);
  assert.deepEqual(errors,[]);
  console.log('Household calibration, product history, medication, observation correction, report, queued reconnect and session expiry passed');

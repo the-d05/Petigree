@@ -1,17 +1,17 @@
 <script lang="ts">
  type Preview={token:string;records:number;events:number;plans:number;markedDays:number};
- let {unavailable,afterDelete}:{unavailable:boolean;afterDelete:()=>Promise<void>}=$props();
+ let {requestPrivate,unavailable,afterDelete}:{requestPrivate:typeof fetch;unavailable:boolean;afterDelete:()=>Promise<void>}=$props();
  let preview=$state<Preview|null>(null),confirmed=$state(false),busy=$state(false),message=$state(''),error=$state('');
  function cancel(){preview=null;confirmed=false;}
  let count=$derived(preview?preview.records+preview.events+preview.plans+preview.markedDays:0);
  async function review(){
   if(unavailable||busy)return;busy=true;cancel();error='';message='';
-  try{const res=await fetch('/api/feeding-retention',{method:'POST'});if(!res.ok)throw Error('Preview unavailable');preview=await res.json();if(!count)message='No feeding history to delete.';}catch{error='Could not preview feeding history. Try again online.';}finally{busy=false;}
+  try{const res=await requestPrivate('/api/feeding-retention',{method:'POST'});if(!res.ok)throw Error('Preview unavailable');preview=await res.json();if(!count)message='No feeding history to delete.';}catch{error='Could not preview feeding history. Try again online.';}finally{busy=false;}
  }
  async function erase(){
   if(!preview||!confirmed||!count||unavailable||busy)return;
   const token=preview.token;busy=true;cancel();error='';message='';let deleted=false;
-  try{const res=await fetch('/api/feeding-retention',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({token,confirm:true})});if(!res.ok)throw Error(res.status===409?'Records or plans changed. Review again.':'Request failed. Check records before retrying.');deleted=true;await afterDelete();message='Feeding history deleted.';}catch(e){error=deleted?'Deletion succeeded. Reload to refresh this device.':String(e);}finally{busy=false;}
+  try{const res=await requestPrivate('/api/feeding-retention',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({token,confirm:true})});if(!res.ok)throw Error(res.status===409?'Records or plans changed. Review again.':'Request failed. Check records before retrying.');deleted=true;await afterDelete();message='Feeding history deleted.';}catch(e){error=deleted?'Deletion succeeded. Reload to refresh this device.':String(e);}finally{busy=false;}
  }
 </script>
 <section aria-labelledby="feeding-retention-heading">

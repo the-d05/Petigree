@@ -1,3 +1,11 @@
+# Ordered plan archive and care isolation, December 16, 2026
+
+[5cf5cda](https://github.com/the-d05/Petigree/commit/5cf5cda9f00eb284008204e8cd6b11487636e1a1) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49749012818), including offline queue recovery and session denial on Chromium, Firefox and WebKit. The [owner decision](product-baseline.md) now defers all sprite and image design to the final phase after reference photos arrive. Existing generic art is unchanged by this increment.
+
+The [archive study](plan-archive.md) motivated [schema 2](storage-recovery.md). A dedicated Care controller preserves unsaved edits across tab changes and rejects stale refreshes. Denied private writes trigger sign-out and local trust removal. The trusted restart path avoids redundant ledger cloning and repeated network recovery writes.
+
+Local checks passed 132 unit tests, type checking, production build, synthetic backup and restore, Chromium household and feeding workflows, and the long-history browser study. Check the exact application revision in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation). [Remaining work](completion-backlog.md) includes physical acceptance and separate authorization for staging. No live database was opened or upgraded.
+
 # Engineering qualification, December 16, 2026
 
 [14eb4b3](https://github.com/the-d05/Petigree/commit/14eb4b3c38c434ff45fae6623e9261042f56fc7d) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49746865393). The revision introducing this entry adds [bounded replay, history divergence and session recovery](household-sync.md#review-and-replay-decisions), a collapsible recap, four synchronization states and [pixel art revisions](visual-standard.md).

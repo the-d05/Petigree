@@ -2,6 +2,7 @@ import {DatabaseSync,backup} from 'node:sqlite';
 import {resolve,dirname} from 'node:path';
 import {mkdir,chmod,link,lstat,rm} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {verifyPlanArchive} from './verify-ledger.mjs';
 process.umask(0o077);
 const source=process.env.PETIGREE_DB;
 const destination=process.argv[2];
@@ -13,8 +14,7 @@ try{
  await backup(db,temp);
  const check=new DatabaseSync(temp);
  try{
-  if(check.prepare('PRAGMA user_version').get().user_version!==1)
-   throw Error('Unsupported Petigree backup schema');
+  verifyPlanArchive(check);
   const row=check.prepare('SELECT revision,body FROM ledger_state WHERE id=1').get();
   if(!row||JSON.parse(row.body).revision!==row.revision)
    throw Error('Invalid ledger revision');

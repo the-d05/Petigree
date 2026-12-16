@@ -1,5 +1,7 @@
 # Petigree visual standard
 
+**Artwork on hold.** Leave sprite and image design until last and wait for the owner’s reference photos. See the [owner decision](product-baseline.md).
+
 The [product baseline](product-baseline.md) controls the four tabs, portrait tablet priority, privacy boundary and independence of the character from recording. These review criteria apply to the generic interface. Personal artwork, environments and ambient mode await separate approval.
 
 ## Assessment

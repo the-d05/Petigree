@@ -25,7 +25,7 @@ describe('schema migration',()=>{
    legacy.setSetting('migration-marker',{value:'retained'});
    const original=legacy.mutate({eventId:'legacy',at:'2020-01-01T12:00:00Z',expected:0,action:{type:'serve',id:'meal',petId:'demo',meal:'breakfast',offered:1,food:{id:'v1',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true}}});
    legacy.close();
-   const raw=new DatabaseSync(path);raw.exec('PRAGMA user_version=0');raw.close();
+   const raw=new DatabaseSync(path);raw.exec('DROP TABLE plan_archive; PRAGMA user_version=0');raw.close();
    const migrated=new Store(path);
    try{
     expect(migrated.read()).toEqual(original);
@@ -34,7 +34,7 @@ describe('schema migration',()=>{
    const check=new DatabaseSync(path);
    try{
     expect(check.prepare('SELECT count(*) AS n FROM event_log').get()!.n).toBe(2);
-    expect(check.prepare('PRAGMA user_version').get()!.user_version).toBe(1);}finally{check.close();}
+    expect(check.prepare('PRAGMA user_version').get()!.user_version).toBe(2);}finally{check.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}
  });
  it('refuses an unsupported future schema',()=>{

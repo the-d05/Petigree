@@ -1,6 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
+import {migratePlans} from './plan-archive';
 import {emptyLedger} from '../domain/feeding';
-import {verifyLedger} from '../../../scripts/verify-ledger.mjs';
+import {verifyLedger,checkPlanLayout} from '../../../scripts/verify-ledger.mjs';
 
 function createSchema(db: DatabaseSync) {
  db.exec(`CREATE TABLE ledger_state (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, body TEXT NOT NULL);
@@ -33,17 +34,19 @@ export function initializeDatabase(db: DatabaseSync) {
  db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
  try {
   const version=Number(db.prepare('PRAGMA user_version').get()!.user_version);
-  if (version>1) throw Error('Database schema is newer than this application');
+  if (version>2) throw Error('Database schema is newer than this application');
   if (version<0) throw Error('Invalid database schema version');
   if (version===0) {
    const objects=db.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1").get();
    if (!objects) createSchema(db);
-   checkLayout(db);
-   verifyLedger(db);
-   db.exec('PRAGMA user_version=1');
-  } else {
-   checkLayout(db);
   }
+  checkLayout(db);
+  if(version<2){
+   verifyLedger(db);
+   migratePlans(db);
+   db.exec('PRAGMA user_version=2');
+  }
+  checkPlanLayout(db);
   db.exec('COMMIT');
  } catch(error) {
   db.exec('ROLLBACK');

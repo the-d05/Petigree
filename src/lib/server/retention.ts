@@ -65,10 +65,10 @@ export function removeCare(id:string|undefined,token:string,session:string){
 
 export const feedingRemovals=()=>database().setting<{deletedAt:string;records:number;events:number;plans:number;markedDays:number}[]>('feeding-removals',[]);
 function feedingSelection(state:Ledger,stamp:number,session:string){
- const plans=database().setting<{id:string}[]>('plan-snapshots',[]);
+ const plans=database().plans.ids();
  const marks=database().setting<Record<string,unknown>>('complete-days',{});
  const counts={records:Object.keys(state.records).length,events:state.events.length,plans:plans.length,markedDays:Object.keys(marks).length};
- const tag=createHmac('sha256',key).update(JSON.stringify(['feeding-reset',stamp,session,state.generation??null,state.revision,plans.map(p=>p.id),marks])).digest('hex');
+ const tag=createHmac('sha256',key).update(JSON.stringify(['feeding-reset',stamp,session,state.generation??null,state.revision,plans,marks])).digest('hex');
  return {...counts,token:stamp+'.'+tag};
 }
 export function previewFeeding(session:string){return feedingSelection(database().read(),Date.now(),session);}

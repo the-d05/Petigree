@@ -1,3 +1,4 @@
+import {PlanArchive} from './plan-archive';
 import {initializeDatabase} from './database';
 import {maxBatch,includesCursor,maxDelta,type Cursor,type Delta} from '../domain/sync';
 import {randomUUID} from 'node:crypto';
@@ -8,11 +9,12 @@ import { emptyLedger, execute, reverseEvent, type Ledger, feedingSequence, type 
 
 export class Store {
  private db: DatabaseSync;
+ readonly plans:PlanArchive;
  private rollbackEpoch=0;
  constructor(path: string) {
   if(path!==':memory:') mkdirSync(dirname(path),{recursive:true,mode:0o700});
   this.db=new DatabaseSync(path);
-  try{initializeDatabase(this.db);}
+  try{initializeDatabase(this.db);this.plans=new PlanArchive(this.db);}
   catch(error){this.db.close();throw error;}
  }
  revision():number {
@@ -94,16 +96,16 @@ export class Store {
  eraseFeedingHistory(verify:(prior:Ledger)=>boolean):boolean{
   return this.transaction(()=>{
    const prior=this.read();if(!verify(prior))return false;
-   const plans=this.setting<unknown[]>('plan-snapshots',[]);
+   const plans=Number(this.db.prepare('SELECT count(*) AS n FROM plan_archive').get()!.n);
    const marks=this.setting<Record<string,unknown>>('complete-days',{});
    const next:Ledger={...emptyLedger(),revision:prior.revision+1,generation:randomUUID()};
    this.generationCache=undefined;
    this.db.prepare('DELETE FROM event_log').run();
    this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(next.revision,JSON.stringify(next));
    this.setSetting('complete-days',{});
-   this.setSetting('plan-snapshots',[]);
+   this.db.exec('DELETE FROM plan_archive');
    const history=this.setting<unknown[]>('feeding-removals',[]);
-   this.setSetting('feeding-removals',[...history,{deletedAt:new Date().toISOString(),records:Object.keys(prior.records).length,events:prior.events.length,plans:plans.length,markedDays:Object.keys(marks).length}]);
+   this.setSetting('feeding-removals',[...history,{deletedAt:new Date().toISOString(),records:Object.keys(prior.records).length,events:prior.events.length,plans,markedDays:Object.keys(marks).length}]);
    return true;
   });
  }
