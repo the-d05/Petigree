@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 
 /** @param {unknown} value */
@@ -8,9 +9,16 @@ function requireValid(value){
 // Call on a private copy or inside a transaction so both reads see the same revision.
 /** @param {import('node:sqlite').DatabaseSync} db */
 export function verifyLedger(db){
+ try{return replayLedger(db);}
+ catch{throw Error('Inconsistent Petigree ledger');}
+}
+
+/** @param {import('node:sqlite').DatabaseSync} db */
+function replayLedger(db){
   const row=db.prepare('SELECT revision,body FROM ledger_state WHERE id=1').get();
   const state=JSON.parse(String(row?.body));
   requireValid(row&&Number.isSafeInteger(state.revision)&&state.revision===row.revision&&Array.isArray(state.events));
+  requireValid(state.generation===undefined||typeof state.generation==='string'&&state.generation.length>0);
   const records=new Map();
   let index=0,revision=state.revision-state.events.length;
   requireValid(revision>=0&&(state.generation?revision>0:revision===0));
@@ -25,6 +33,7 @@ export function verifyLedger(db){
    }
   }
   requireValid(index===state.events.length&&isDeepStrictEqual(Object.fromEntries(records),state.records));
+  return state.generation===undefined?undefined:String(state.generation);
 }
 
 // The archive spans multiple planner versions. Validate the shared lookup
@@ -77,4 +86,22 @@ export function verifyPlanArchive(db){
   if(!Number.isSafeInteger(row.seq))throw Error('Invalid Petigree plan sequence');
   validatePlanSnapshot(parseArchive(row.body));
  }
+}
+
+// Check document bytes and their care references without exposing private
+// metadata or JSON excerpts in errors from the standalone backup command.
+/** @param {import('node:sqlite').DatabaseSync} db */
+export function verifyDocuments(db){
+ try{
+  const setting=db.prepare('SELECT body FROM settings WHERE key=?');
+  const care=JSON.parse(String(setting.get('care')?.body??'[]'));
+  const files=JSON.parse(String(setting.get('attachments')?.body??'[]'));
+  requireValid(Array.isArray(care)&&Array.isArray(files));
+  const ids=new Set(care.map((/** @type {{id:string}} */ item)=>item.id));
+  for(const file of files){
+   const data=Buffer.from(file.data,'base64');
+   requireValid(ids.has(file.careId)&&data.length===file.size);
+   requireValid(createHash('sha256').update(data).digest('hex')===file.sha256);
+  }
+ }catch{throw Error('Inconsistent Petigree documents');}
 }

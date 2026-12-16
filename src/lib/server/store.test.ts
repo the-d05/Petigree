@@ -54,6 +54,10 @@ describe('migration refusal',()=>{
   ['different event',"UPDATE event_log SET body='{}'",0],
   ['missing records',`UPDATE ledger_state SET body=json_set(body,'$.records',json('{}'))`,0],
   ['incomplete current','DROP TABLE event_log',1],
+  ['current missing event','DELETE FROM event_log',2],
+  ['current altered event',"UPDATE event_log SET body='{}'",2],
+  ['current divergent records',`UPDATE ledger_state SET body=json_set(body,'$.records',json('{}'))`,2],
+  ['current invalid JSON',"UPDATE ledger_state SET body='broken'",2],
   ['future','SELECT 1',99],
   ['negative','SELECT 1',-1]
  ] as const)('preserves file contents and journal mode for %s', (kind,damage,version)=>{
@@ -72,4 +76,29 @@ describe('migration refusal',()=>{
    expect(readFileSync(path)).toEqual(before);
   }finally{rmSync(dir,{recursive:true,force:true});}
  });
+});
+
+
+it('detects external history damage until repaired and protects writes and exports',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'petigree-external-')),path=join(dir,'synthetic.sqlite');
+ const db=new Store(path),writer=new DatabaseSync(path);
+ try{
+  const at='2025-01-01T12:00:00Z';
+  db.mutate({eventId:'first',expected:0,at,action:{type:'serve',id:'meal',petId:'default',meal:'breakfast',offered:1,food:{id:'v1',category:'pate',kcalPerServing:32,adequacy:'complete',verified:true}}});
+  db.checkHealth();
+  const saved=writer.prepare('SELECT body FROM event_log WHERE revision=1').get()!.body;
+  writer.exec("UPDATE event_log SET body='synthetic invalid event'");
+  const next={eventId:'undo',reverse:'first',expected:1,at};
+  for(const read of [()=>db.checkHealth(),()=>db.changesSince({id:'first',revision:1}),
+    ()=>db.snapshotJson(),()=>db.mutate(next),()=>db.transaction(()=>db.exportBodies(),'read')]){
+   expect(read).toThrow('Inconsistent Petigree ledger');
+  }
+  expect(db.revision()).toBe(1);
+  writer.prepare('UPDATE event_log SET body=?').run(saved);
+  db.checkHealth();
+  expect(db.mutate(next).revision).toBe(2);
+  expect(db.eraseFeedingHistory(()=>true)).toBe(true);
+  db.checkHealth();
+  expect(db.read().events).toEqual([]);
+ }finally{writer.close();db.close();rmSync(dir,{recursive:true,force:true});}
 });

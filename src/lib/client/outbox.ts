@@ -2,8 +2,9 @@ import {validTrust} from '../domain/session-policy';
 import {cursorFor,includesCursor,syncHeaders,type Delta} from '../domain/sync';
 import {feedingSequence,applyDelta,eventFingerprint} from '../domain/feeding';
 import {unaffectedDays} from '../domain/attestations';
-import type {FeedingRequest,Ledger,Change} from '../domain/feeding';
-export type Pending=FeedingRequest;
+import type {Ledger,Change} from '../domain/feeding';
+import {anchored,checkQueueHistory,requireReplayHistory,wireRequest,HistoryDiverged,SyncConflict,type Pending} from './queue-history';
+export {HistoryDiverged,SyncConflict,type Pending};
 function openDb():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open('petigree-outbox',2);
@@ -19,13 +20,16 @@ async function transact<T>(mode:IDBTransactionMode,fn:(store:IDBObjectStore)=>ID
  });}finally{db.close();}
 }
 export async function pending(){return (await transact('readonly',s=>s.getAll()) as Pending[]).sort((a,b)=>a.expected-b.expected||a.at.localeCompare(b.at));}
-export async function enqueue(request:Pending){await transact('readwrite',s=>s.add(request));}
+export async function enqueue(request:Pending,confirmed:Ledger){
+ await transact('readwrite',s=>s.add(anchored(request,confirmed)));
+}
 export class SessionExpired extends Error {}
-export class SyncConflict extends Error {}
-export class HistoryDiverged extends Error {}
 export function checkHistory(base:Ledger,next:Ledger){
  const anchor=cursorFor(base);
- if(next.revision<base.revision||(next.generation===base.generation&&anchor&&!includesCursor(next,anchor)))
+ const reset=next.generation!==base.generation;
+ if(next.revision<base.revision||(reset
+  ? !next.generation||next.revision-next.events.length<=base.revision
+  : anchor&&!includesCursor(next,anchor)))
   throw new HistoryDiverged('Server history differs from this device. Review recovery before recording.');
  return next;
 }
@@ -55,8 +59,11 @@ async function decodeLedger(res:Response,base?:Ledger):Promise<Ledger>{
 export function deliver(request:Pending,base?:Ledger){
  return deliverBatch([request],base);
 }
-export async function deliverBatch(batch:Pending[],base?:Ledger):Promise<Ledger>{
- const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(batch.length===1?batch[0]:batch)});
+export async function deliverBatch(batch:Pending[],base?:Ledger,successors:Pending[]=[]):Promise<Ledger>{
+ if(base)requireReplayHistory(base,[...batch,...successors]);
+ else if(batch.some(r=>r.anchor!==undefined))throw new HistoryDiverged('Confirmed history required for replay.');
+ const body=batch.map(wireRequest);
+ const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(body.length===1?body[0]:body)});
  if(res.status===401)throw new SessionExpired();
  if(res.status===409||res.status===400)throw new SyncConflict('Pending feeding record requires reconciliation');
  if(!res.ok)throw Error('Server unavailable');
@@ -71,6 +78,16 @@ export async function deliverBatch(batch:Pending[],base?:Ledger):Promise<Ledger>
  await commitQueue(ledger,s=>s.getAll(),(store,rows)=>{
   const current=(rows as Pending[]).filter(row=>ids.has(row.eventId));
   if(!sameReviewed(current,batch))throw new SyncConflict('Pending records changed during delivery');
+  // A crash after the first group must not leave the next group tied
+  // only to the original, older history. Never overwrite another tab's edit.
+  if(successors.length){
+   const stored=new Map((rows as Pending[]).map(row=>[row.eventId,row]));
+   for(const entry of successors){
+    const saved=stored.get(entry.eventId);
+    if(!saved||!sameReviewed([saved],[entry]))throw new SyncConflict('Pending records changed during delivery');
+    store.put(anchored(entry,ledger));
+   }
+  }
   for(const id of ids)store.delete(id);
  });
  return ledger;
@@ -191,6 +208,7 @@ export interface ReviewRow {
  changes:readonly Change[];
 }
 export function reviewPending(base:Ledger,entries:Pending[],discarded:readonly string[]){
+ checkQueueHistory(base,entries);
  const sequence=feedingSequence(base);
  const rows:ReviewRow[]=[],next:Pending[]=[];
  for(const request of entries){
@@ -233,6 +251,6 @@ export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonl
   for(const row of review.rows){
    if(row.status==='discard'||row.status==='acknowledged')store.delete(row.request.eventId);
   }
-  for(const request of review.next)store.put(request);
+  for(const request of review.next)store.put(anchored(request,base));
  });
 }

@@ -1,4 +1,5 @@
 import type { Ledger } from '../domain/feeding';
+import { anchored } from './queue-history';
 import { maxBatch } from '../domain/sync';
 import { deliverBatch, pending, sameReviewed, type Pending } from './outbox';
 
@@ -16,10 +17,10 @@ export async function replay(entries:Pending[],base:Ledger,accepted:(ledger:Ledg
    // An earlier response may have been delayed while another tab resolved
    // the rest. Never send a successor based only on the original list.
    if(!sameReviewed(await pending(),remaining))return;
-   return deliverBatch(chunk,base);
+   return deliverBatch(chunk,base,remaining.slice(chunk.length));
   });
   if(!next)break;
-  remaining=remaining.slice(chunk.length);
+  remaining=remaining.slice(chunk.length).map(entry=>anchored(entry,next));
   base=next;
   accepted(base,remaining.length);
  }

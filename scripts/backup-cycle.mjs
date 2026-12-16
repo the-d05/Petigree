@@ -3,7 +3,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {verifyLedger,verifyPlanArchive} from './verify-ledger.mjs';
+import {verifyLedger,verifyPlanArchive,verifyDocuments} from './verify-ledger.mjs';
 import {createReadStream} from 'node:fs';
 import {mkdir,lstat,mkdtemp,link,rm,readdir,copyFile,open,unlink,realpath} from 'node:fs/promises';
 import {join,resolve,isAbsolute,sep} from 'node:path';
@@ -41,12 +41,7 @@ function verifyCopy(path){
   const setting=db.prepare('SELECT body FROM settings WHERE key=?');
   requireValid(!setting.get('sessions'));
   verifyLedger(db);
-  const care=new Set(JSON.parse(setting.get('care')?.body??'[]').map(item=>item.id));
-  for(const attachment of JSON.parse(setting.get('attachments')?.body??'[]')){
-   const data=Buffer.from(attachment.data,'base64');
-   requireValid(care.has(attachment.careId)&&data.length===attachment.size);
-   requireValid(createHash('sha256').update(data).digest('hex')===attachment.sha256);
-  }
+  verifyDocuments(db);
   // Ensure the separate working copy is writable without changing the archive.
   db.exec("BEGIN IMMEDIATE; INSERT INTO settings VALUES('recovery-test','true'); ROLLBACK;");
  }finally{db.close();}

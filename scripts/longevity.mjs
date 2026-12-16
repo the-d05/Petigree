@@ -30,6 +30,16 @@ async function run(years,path){
   const request=async(route,options={})=>fetch(origin+'/api/'+route,{signal:AbortSignal.timeout(12000),...options});
   const health=await request('health');assert.equal(health.status,200);await health.text();
   output.startupMs=round(performance.now()-start);
+  output.startupPeakKiB=memory();
+  const probes=[];
+  for(let i=0;i<5;i++){
+   const t=performance.now();
+   const probe=await request('health');
+   assert.equal(probe.status,200);await probe.text();
+   probes.push(round(performance.now()-t));
+  }
+  output.healthMedianMs=median(probes);
+  output.healthPeakKiB=memory();
   const login=async()=>{
    const r=await request('session/login',{method:'POST',headers:{origin,authorization:'Basic '+Buffer.from('petigree:'+password).toString('base64')}});
    assert.equal(r.status,204);return r.headers.get('set-cookie').split(';')[0];

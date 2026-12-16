@@ -43,7 +43,12 @@ export async function testBackupCycle(dir,source,clean){
   await copyFile(clean,corrupt);
   const db=new DatabaseSync(corrupt);
   try{db.exec(sql);}finally{db.close();}
-  cycle(corrupt,'30','restore');
+  const target=join(dir,'invalid-backup-'+index+'.sqlite');
+  const manual=spawnSync(process.execPath,['scripts/backup.mjs',target],{env:{PETIGREE_DB:corrupt},encoding:'utf8'});
+  assert.notEqual(manual.status,0);
+  assert.match(manual.stderr,/Inconsistent Petigree (ledger|documents)/);
+  await assert.rejects(stat(target),{code:'ENOENT'});
+  cycle(corrupt,'30','snapshot');
   assert.equal((await archives()).length,3);
   assert.deepEqual(await readFile(old),bytes);
  }

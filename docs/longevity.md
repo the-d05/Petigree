@@ -29,3 +29,15 @@ Five idle calls and three full, single-change and plan calls per run. Bytes coun
 The optional X-Petigree-After header carries a revision, event ID and generation. The server reads the anchor and ordered suffix within a SQLite read transaction. With a valid anchor, unchanged GET returns 204 and small updates return up to 128 events. I chose 128 as a bounded replay window. Older clients, missing or divergent anchors, resets and larger gaps receive a full snapshot. The client checks the sequence and prior serving state before publishing, reloads a full snapshot on divergence and requires acknowledgment before deleting queued work. The existing stream polls only the indexed revision. Complete-date invalidation scans changes once, checks before and after records, and reuses local-date formatting. Plan and mark caches track database changes, transaction rollback and calendar inputs.
 
 This revision does not change the schema. Full snapshots still contain the complete event history and records. Each successful write still rebuilds the materialized JSON and the browser still stores a full trusted snapshot after changes. The ten-year database and 43 MB cold transfer justify continued work on storage layout, browser profiling, populated migration and interruption testing. Ordinary incremental sync reduces repeat traffic without eliminating these costs.
+
+## Database verification and health probes
+
+The [benchmark](../scripts/longevity.mjs) measures time from process launch through the first successful health response, then five more health requests before authenticating two clients. The earlier handler parsed the full ledger on every probe. The revised service checks the materialized records against the event log on database open, then checks the revision and SQLite external commit counter on each probe. A change by another connection triggers verification again. See [storage recovery](storage-recovery.md).
+
+| Years | Startup ms, prior / revised | Median repeat probe ms, prior / revised | Service peak KiB through probes, prior / revised |
+| --- | ---: | ---: | ---: |
+| 1 | 224.5 / 208.3 | 34.1 / 1.8 | 80,384 / 78,328 |
+| 5 | 396.9 / 690.7 | 190.4 / 1.5 | 270,224 / 169,992 |
+| 10 | 380.9 / 706.6 | 220.4 / 3.9 | 542,728 / 220,884 |
+
+[Raw runs](health-results.json) include peak RSS from Linux VmHWM, race latency, initial and incremental transfers, and planning. The earlier build used the server code from [ee76286](https://github.com/the-d05/Petigree/commit/ee762864c455622e66b52ae593440b733f889f8a) during queue development. To compare, use the same revised runner with each production build and run `node scripts/longevity.mjs` without archive mode. Each row represents one run per build on a shared host. Full startup verification costs time and memory, especially for longer histories. The ten-year cold response still carries 43,165,778 bytes. Both implementations accepted one competing write and rejected the other. Measure actual storage, network and monitoring intervals on authorized staging before setting operational targets.

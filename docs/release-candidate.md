@@ -1,3 +1,11 @@
+# Recovery after reauthentication and database verification, December 16, 2026
+
+[ee76286](https://github.com/the-d05/Petigree/commit/ee762864c455622e66b52ae593440b733f889f8a) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49808314684). Confirm A09.03 on the new revision in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation).
+
+[Pending history checks](household-sync.md#queued-work-after-signing-in-again) survive session denial and partial delivery. Old queued entries require review. The [database checks](storage-recovery.md) now run on current schemas as well as upgrades. [Standalone backups](scheduled-backups.md) reject inconsistent histories and damaged attachments before publication. [Synthetic measurements](longevity.md#database-verification-and-health-probes) show higher startup cost for large ledgers and much cheaper repeated health checks.
+
+The local production build, type checks, 159 tests, Chromium feeding and household scenarios, forced restart and backup verification passed. The [criteria](acceptance.csv) include 169 tested of 177 mandatory before hosted verification. [Remaining gates](implementation-gates.md) include device, staging, recovery, household and final artwork decisions. No deployment, private records or asset changes.
+
 # Session limits, planning and Settings, December 16, 2026
 
 [fe833e6](https://github.com/the-d05/Petigree/commit/fe833e6c766ae433d7e51aaec5f6a3ac0ab29367) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49804603802). Check the replacement SHA separately in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation).

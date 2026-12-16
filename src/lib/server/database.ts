@@ -32,6 +32,7 @@ function checkLayout(db: DatabaseSync) {
 
 export function initializeDatabase(db: DatabaseSync) {
  db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+ let verified;
  try {
   const version=Number(db.prepare('PRAGMA user_version').get()!.user_version);
   if (version>2) throw Error('Database schema is newer than this application');
@@ -41,8 +42,10 @@ export function initializeDatabase(db: DatabaseSync) {
    if (!objects) createSchema(db);
   }
   checkLayout(db);
+  // Current databases need the same replay check as migration candidates.
+  // Retain only the generation and the connection's external commit counter.
+  verified=verifyHistory(db);
   if(version<2){
-   verifyLedger(db);
    migratePlans(db);
    db.exec('PRAGMA user_version=2');
   }
@@ -54,4 +57,11 @@ export function initializeDatabase(db: DatabaseSync) {
  }
  // Avoid changing persistent journal mode on a refused file.
  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
+ return verified;
+}
+
+// Caller holds a read snapshot or write transaction.
+export function verifyHistory(db:DatabaseSync){
+ const external=Number(db.prepare('PRAGMA data_version').get()!.data_version);
+ return {external,generation:verifyLedger(db)};
 }

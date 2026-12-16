@@ -21,10 +21,14 @@
 <section aria-labelledby="pending-review-heading">
  <h2 id="pending-review-heading">Review pending feeding records</h2>
  <p>Review each entry against the current server history. Select only local entries you intend to discard. Retrying can change the server records shown below. Discarding never reverses an entry already received by the server.</p>
+ {#if entries.some(entry=>entry.anchor===undefined)}
+  <p role="alert">Some entries were saved by an older version without a history check. Verify the server history before retrying them.</p>
+ {/if}
  {#each review.rows as row (row.request.eventId)}
   <fieldset>
    <legend>{description(row.request)}</legend>
    <p>{time(row.request.at)}</p>
+   {#if row.request.anchor===undefined}<p>Original history unverified</p>{/if}
    {#if row.status==='conflict'}<p role="alert">Conflict: {row.reason}</p>
    {:else if row.status==='acknowledged'}<p>Already received by server; local copy will be removed.</p>
    {:else if row.status==='discard'}<p>Selected for local discard.</p>

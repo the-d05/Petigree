@@ -1,5 +1,6 @@
 <script lang="ts">
  import FeedingRecap from '#lib/components/FeedingRecap.svelte';
+ import {checkQueueHistory,requireReplayHistory} from '#lib/client/queue-history';
  import {feedingStatus} from '#lib/client/sync-status';
  import {loadHousehold} from '#lib/client/household-load';
  import {replay,withQueueLock} from '#lib/client/replay';
@@ -97,6 +98,7 @@
  function project(requests:Pending[]){
   queued=requests.length;
   try{
+   requireReplayHistory(confirmed,requests);
    if(requests.length<2)ledger=requests.reduce(preview,confirmed);
    else{
     const sequence=feedingSequence(confirmed);
@@ -104,7 +106,7 @@
     ledger=sequence.finish();
    }
   }
-  catch{ledger=confirmed;blocked=true;throw new SyncConflict();}
+  catch(e){ledger=confirmed;blocked=true;if(e instanceof HistoryDiverged)throw e;throw new SyncConflict();}
  }
  function lockView(){
   access.close();
@@ -221,16 +223,20 @@
  async function refresh(){
   try{
    const base=confirmed,next=await pullLedger(base);
+   const requests=await pending();
    if(base!==confirmed)return;
+   queued=requests.length;
+   checkQueueHistory(next,requests);
+   const recovering=recovery;
    offline=false;
-   recovery=false;
    if(next.generation!==base.generation){
     ledger=next;completeDays=[];savedPlan=null;await disableOffline();
    }
    acceptLedger(next);updateClock();
    if(next!==base)await cacheFeeding();
-   project(await pending());
-   if(!queued){blocked=false;syncError='';}
+   recovery=false;
+   project(requests);
+   if(!queued||recovering){blocked=false;syncError='';}
   }catch(e){
    if(e instanceof SessionExpired){await expiredSession();return;}
    if(e instanceof HistoryDiverged){requireRecovery(e);return;}
@@ -292,7 +298,7 @@
    if(!access.limit(cached.expires))return;
    trustedDevice=true;snapshotExpiry=cached.expires;offline=true;
    applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;
-   try{project(await pending());}catch{blocked=true;ledger=confirmed;}
+   try{project(await pending());}catch(e){if(e instanceof HistoryDiverged)requireRecovery(e);else blocked=true;ledger=confirmed;}
    ready=true;updateClock();
   }
  }
@@ -349,7 +355,9 @@
    if(response.status===401){await expiredSession();return;}
    if(!response.ok)throw Error('Server unavailable. Pending records retained.');
    const base=checkHistory(confirmed,await response.json() as Ledger);
-   pendingReview={base,entries:await pending()};
+   const entries=await pending();
+   checkQueueHistory(base,entries);
+   pendingReview={base,entries};
    error='';
   }catch(e){if(e instanceof HistoryDiverged)requireRecovery(e);else error=String(e);}
   finally{busy=false;}
@@ -387,6 +395,7 @@
    if(!ready)await loadSettings();
    else await refresh();
   }finally{busy=false;}
+  if(!blocked&&queued)await flush();
  }
  onMount(()=>{
   device=deviceEvents(event=>{
@@ -422,7 +431,7 @@
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
   try{
    const next=preview(ledger,request);
-   await enqueue(request);
+   await enqueue(request,confirmed);
    queued++;ledger=next;
    if(navigator.onLine)await drainQueue(await pending());
    else offline=true;

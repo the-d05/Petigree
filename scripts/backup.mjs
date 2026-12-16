@@ -2,7 +2,7 @@ import {DatabaseSync,backup} from 'node:sqlite';
 import {resolve,dirname} from 'node:path';
 import {mkdir,chmod,link,lstat,rm} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {verifyPlanArchive} from './verify-ledger.mjs';
+import {verifyPlanArchive,verifyLedger,verifyDocuments} from './verify-ledger.mjs';
 process.umask(0o077);
 const source=process.env.PETIGREE_DB;
 const destination=process.argv[2];
@@ -15,10 +15,8 @@ try{
  const check=new DatabaseSync(temp);
  try{
   verifyPlanArchive(check);
-  const row=check.prepare('SELECT revision,body FROM ledger_state WHERE id=1').get();
-  if(!row||JSON.parse(row.body).revision!==row.revision)
-   throw Error('Invalid ledger revision');
-  check.prepare('SELECT event_id FROM event_log LIMIT 1').get();
+  verifyLedger(check);
+  verifyDocuments(check);
   check.exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM settings WHERE key='sessions';");
   if(check.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')
    throw Error('Backup integrity check failed');

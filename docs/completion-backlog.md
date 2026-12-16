@@ -19,4 +19,6 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 
 9. [Interrupted sync and sign-out](household-sync.md#interrupted-writes-and-sign-out) have synthetic browser coverage. The [session deadline](household-sync.md#session-expiry-and-offline-restart) now covers late opt-in, suspended corrections and remote revocation. Confirm tab suspension, IndexedDB eviction and offline expiry on the physical device. Re-enable offline restart after upgrading an older trusted copy. Older browsers without BroadcastChannel rely on subsequent authenticated requests to observe session invalidation.
 
+10. [Queued work after reauthentication](household-sync.md#queued-work-after-signing-in-again) now carries its own confirmed history reference. Older pending records need review. Test the restore procedure with disconnected devices before operational use. Retain the original server history for reconciliation. [Health checks](longevity.md#database-verification-and-health-probes) reduce repeated cost but startup verification and large cold transfers need target-device measurements.
+
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

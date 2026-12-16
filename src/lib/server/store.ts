@@ -1,5 +1,5 @@
 import {PlanArchive} from './plan-archive';
-import {initializeDatabase} from './database';
+import {initializeDatabase,verifyHistory} from './database';
 import {maxBatch,includesCursor,maxDelta,type Cursor,type Delta} from '../domain/sync';
 import {randomUUID} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -21,7 +21,7 @@ export class Store {
  constructor(path: string) {
   if(path!==':memory:') mkdirSync(dirname(path),{recursive:true,mode:0o700});
   this.db=new DatabaseSync(path);
-  try{initializeDatabase(this.db);this.plans=new PlanArchive(this.db);}
+  try{this.generationCache=initializeDatabase(this.db);this.plans=new PlanArchive(this.db);}
   catch(error){this.db.close();throw error;}
  }
  revision():number {
@@ -33,6 +33,19 @@ export class Store {
   return this.rollbackEpoch+':'+String(external)+':'+String(this.db.prepare('SELECT total_changes() AS n').get()!.n);
  }
  private generationCache?:{external:number;generation?:string};
+ // Avoid decoding years of records per health probe. Our own writes update
+ // both representations atomically. An external commit requires a fresh check.
+ private verifiedGeneration(){
+  const external=Number(this.db.prepare('PRAGMA data_version').get()!.data_version);
+  if(this.generationCache?.external!==external)this.generationCache=verifyHistory(this.db);
+  return this.generationCache.generation;
+ }
+ checkHealth(){
+  this.transaction(()=>{
+   if(!Number.isSafeInteger(this.revision()))throw Error('Invalid ledger revision');
+   this.verifiedGeneration();
+  },'read');
+ }
  changesSince(cursor:Cursor):Delta|undefined {
   this.db.exec('BEGIN');
   try{
@@ -40,13 +53,7 @@ export class Store {
    if(count<0||count>maxDelta)return;
    const anchor=this.db.prepare('SELECT event_id FROM event_log WHERE revision=?').get(cursor.revision);
    if(anchor?.event_id!==cursor.id)return;
-   // Local generation changes only on erase. Recheck after external writes.
-   const external=Number(this.db.prepare('PRAGMA data_version').get()!.data_version);
-   if(this.generationCache?.external!==external){
-    const row=this.db.prepare("SELECT json_extract(body,'$.generation') AS generation FROM ledger_state WHERE id=1").get()!;
-    this.generationCache={external,generation:row.generation===null?undefined:String(row.generation)};
-   }
-   if(cursor.generation!==this.generationCache.generation)return;
+   if(cursor.generation!==this.verifiedGeneration())return;
    const rows=this.db.prepare('SELECT body FROM event_log WHERE revision>? AND revision<=? ORDER BY revision').all(cursor.revision,revision);
    const events=rows.map(r=>JSON.parse(String(r.body)));
    if(events.length!==count||events.some((e,i)=>e.revision!==cursor.revision+i+1))return;
@@ -55,8 +62,12 @@ export class Store {
  }
  snapshotJson():string {
   // The materialized body is already the complete public ledger representation.
-  const row=this.db.prepare('SELECT body FROM ledger_state WHERE id=1').get()!;
-  return String(row.body);
+  // May also be called within a plan or mutation transaction.
+  this.db.exec('SAVEPOINT ledger_read');
+  try{
+   this.verifiedGeneration();
+   return String(this.db.prepare('SELECT body FROM ledger_state WHERE id=1').get()!.body);
+  }finally{this.db.exec('RELEASE ledger_read');}
  }
  read():Ledger {
   const state=JSON.parse(this.snapshotJson()) as Ledger;
@@ -127,6 +138,7 @@ export class Store {
  // Capture multi-table exports under one snapshot. Never keep a transaction
  // open while the downstream client reads the response.
  exportBodies(){
+  this.verifiedGeneration();
   const ledger=this.db.prepare('SELECT body,json_valid(body) AS valid FROM ledger_state WHERE id=1').get();
   const files=this.db.prepare("SELECT body,json_valid(body) AS valid FROM settings WHERE key='attachments'").get();
   if(!ledger?.valid||(files&&!files.valid))throw Error('Invalid stored export data');

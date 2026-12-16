@@ -1,0 +1,223 @@
+{
+  "runtime": "Node 24.24.0, Linux, loopback, synthetic fixtures, December 16 2026",
+  "priorServer": [
+    {
+      "years": 1,
+      "events": 3650,
+      "marks": 12,
+      "care": 52,
+      "dbBytes": 8286208,
+      "startupMs": 224.5,
+      "startupPeakKiB": 59780,
+      "healthMedianMs": 34.1,
+      "healthPeakKiB": 80384,
+      "full": {
+        "firstMs": 110.2,
+        "medianMs": 75.6,
+        "bytes": 4309418
+      },
+      "idle": {
+        "firstMs": 13.5,
+        "medianMs": 1,
+        "bytes": 0
+      },
+      "raceMs": 76.6,
+      "ackBytes": 974,
+      "oneChange": {
+        "firstMs": 1.9,
+        "medianMs": 1.6,
+        "bytes": 974
+      },
+      "peakBeforeHistoryKiB": 124576,
+      "historyMs": 49.4,
+      "plan": {
+        "firstMs": 49.3,
+        "medianMs": 3.4,
+        "bytes": 1315
+      },
+      "peakKiB": 132340
+    },
+    {
+      "years": 5,
+      "events": 18260,
+      "marks": 60,
+      "care": 260,
+      "dbBytes": 41582592,
+      "startupMs": 396.9,
+      "startupPeakKiB": 110320,
+      "healthMedianMs": 190.4,
+      "healthPeakKiB": 270224,
+      "full": {
+        "firstMs": 130.5,
+        "medianMs": 131.8,
+        "bytes": 21571421
+      },
+      "idle": {
+        "firstMs": 59,
+        "medianMs": 1.1,
+        "bytes": 0
+      },
+      "raceMs": 251.5,
+      "ackBytes": 977,
+      "oneChange": {
+        "firstMs": 1.9,
+        "medianMs": 1.2,
+        "bytes": 977
+      },
+      "peakBeforeHistoryKiB": 344104,
+      "historyMs": 173.2,
+      "plan": {
+        "firstMs": 200.6,
+        "medianMs": 2.5,
+        "bytes": 1316
+      },
+      "peakKiB": 344104
+    },
+    {
+      "years": 10,
+      "events": 36530,
+      "marks": 120,
+      "care": 521,
+      "dbBytes": 83460096,
+      "startupMs": 380.9,
+      "startupPeakKiB": 151768,
+      "healthMedianMs": 220.4,
+      "healthPeakKiB": 542728,
+      "full": {
+        "firstMs": 226.6,
+        "medianMs": 176.3,
+        "bytes": 43165778
+      },
+      "idle": {
+        "firstMs": 86.9,
+        "medianMs": 1,
+        "bytes": 0
+      },
+      "raceMs": 525.1,
+      "ackBytes": 977,
+      "oneChange": {
+        "firstMs": 1.7,
+        "medianMs": 1.5,
+        "bytes": 977
+      },
+      "peakBeforeHistoryKiB": 542728,
+      "historyMs": 334.6,
+      "plan": {
+        "firstMs": 363.6,
+        "medianMs": 9.9,
+        "bytes": 1316
+      },
+      "peakKiB": 542728
+    }
+  ],
+  "verifiedServer": [
+    {
+      "years": 1,
+      "events": 3650,
+      "marks": 12,
+      "care": 52,
+      "dbBytes": 8286208,
+      "startupMs": 208.3,
+      "startupPeakKiB": 78328,
+      "healthMedianMs": 1.8,
+      "healthPeakKiB": 78328,
+      "full": {
+        "firstMs": 83.5,
+        "medianMs": 25,
+        "bytes": 4309418
+      },
+      "idle": {
+        "firstMs": 3.2,
+        "medianMs": 1.3,
+        "bytes": 0
+      },
+      "raceMs": 73.9,
+      "ackBytes": 974,
+      "oneChange": {
+        "firstMs": 1.5,
+        "medianMs": 1.2,
+        "bytes": 974
+      },
+      "peakBeforeHistoryKiB": 116176,
+      "historyMs": 34.9,
+      "plan": {
+        "firstMs": 58.2,
+        "medianMs": 2.6,
+        "bytes": 1315
+      },
+      "peakKiB": 119176
+    },
+    {
+      "years": 5,
+      "events": 18260,
+      "marks": 60,
+      "care": 260,
+      "dbBytes": 41582592,
+      "startupMs": 690.7,
+      "startupPeakKiB": 169700,
+      "healthMedianMs": 1.5,
+      "healthPeakKiB": 169992,
+      "full": {
+        "firstMs": 265.9,
+        "medianMs": 146.3,
+        "bytes": 21571421
+      },
+      "idle": {
+        "firstMs": 3.9,
+        "medianMs": 1.5,
+        "bytes": 0
+      },
+      "raceMs": 414.2,
+      "ackBytes": 977,
+      "oneChange": {
+        "firstMs": 1.5,
+        "medianMs": 1.2,
+        "bytes": 977
+      },
+      "peakBeforeHistoryKiB": 291208,
+      "historyMs": 185.2,
+      "plan": {
+        "firstMs": 180.4,
+        "medianMs": 2.7,
+        "bytes": 1316
+      },
+      "peakKiB": 369892
+    },
+    {
+      "years": 10,
+      "events": 36530,
+      "marks": 120,
+      "care": 521,
+      "dbBytes": 83460096,
+      "startupMs": 706.6,
+      "startupPeakKiB": 220616,
+      "healthMedianMs": 3.9,
+      "healthPeakKiB": 220884,
+      "full": {
+        "firstMs": 307.1,
+        "medianMs": 170.8,
+        "bytes": 43165778
+      },
+      "idle": {
+        "firstMs": 3.2,
+        "medianMs": 1,
+        "bytes": 0
+      },
+      "raceMs": 551.7,
+      "ackBytes": 977,
+      "oneChange": {
+        "firstMs": 1.9,
+        "medianMs": 1.3,
+        "bytes": 977
+      },
+      "peakBeforeHistoryKiB": 433364,
+      "historyMs": 355.2,
+      "plan": {
+        "firstMs": 413.6,
+        "medianMs": 3.4,
+        "bytes": 1316
+      },
+      "peakKiB": 467780
+    }
+  ]
+}
