@@ -16,22 +16,34 @@ export async function checkHistoryReview(page,browser,origin,authorization,day){
   const initial=await peer.request.get(endpoint);
   const reviewed=initial.headers()[stamp];
   assert(reviewed);
-  let competing;
-  const interleave=async route=>{
-   if(route.request().method()==='POST'&&!competing){
-    competing=await peer.request.post(endpoint,{
-     headers:{origin,[stamp]:reviewed},data:{day,complete:true}
-    });
-   }
-   await route.continue();
-  };
-  await page.route(endpoint,interleave);
-  try{
-   const denied=page.waitForResponse(r=>r.url()===endpoint&&r.request().method()==='POST');
-   await mark.click();
-   assert.equal((await denied).status(),409);
-   assert.equal(competing.status(),200);
-  }finally{await page.unroute(endpoint,interleave);}
+  // Pause the real fetch before the service worker sees it. Routing a
+  // worker-controlled page cannot guarantee the order in all three engines.
+  let competing,submitted;
+  await page.exposeFunction('submitPeerMark',async value=>{
+   submitted=value;
+   competing=await peer.request.post(endpoint,{
+    headers:{origin,[stamp]:reviewed},data:{day,complete:true}
+   });
+  });
+  await page.evaluate(({endpoint,stamp})=>{
+   const original=window.fetch;
+   window.fetch=async function(input,init){
+    const url=input instanceof Request?input.url:new URL(input,location.href).href;
+    if(url===endpoint&&init?.method==='POST'){
+     window.fetch=original;
+     await window.submitPeerMark(new Headers(init.headers).get(stamp));
+    }
+    return original.call(window,input,init);
+   };
+  },{endpoint,stamp});
+  const denied=page.waitForResponse(r=>r.url()===endpoint&&r.request().method()==='POST');
+  await mark.click();
+  const result=await denied;
+  assert.equal(submitted,reviewed,'Both clients must submit the same review');
+  assert.equal(competing.status(),200);
+  assert(competing.headers()[stamp]);
+  assert.notEqual(competing.headers()[stamp],reviewed);
+  assert.equal(result.status(),409);
   await page.getByRole('alert').filter({hasText:'History changed'}).waitFor();
   await clear.click({trial:true});
   assert(await mark.isDisabled());

@@ -4,6 +4,8 @@ The preceding [5a97978](https://github.com/the-d05/Petigree/commit/5a979788d6145
 
 Local Node 24.24.0 validation passed 185 unit tests, type and worker checks, build, synthetic restart, backup and restore, and HTTPS regression. Confirm the browser race and package on the current [Actions run](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation). [Readiness](development-status.md) is tracked by demonstrated workflows and the remaining external decisions. The previously distributed package predates these fixes.
 
+The [first hosted race test](https://github.com/the-d05/Petigree/actions/runs/49921988963) passed Firefox but saw a 200 in WebKit without establishing the peer write. The revised test pauses the first request before network routing and verifies both clients used the same revision, the peer received a new revision and the stale request received 409. The service worker remains enabled. Confirm all three jobs before using the replacement bundle.
+
 # Preserve offline work across delayed review and opt-in, December 16, 2026
 
 [dd2775f](https://github.com/the-d05/Petigree/commit/dd2775f1956604ecef4c1697907128e0daf6acb3) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49918554845). Its trial package predates the [review and opt-in fixes](household-sync.md#expiry-during-a-discard-decision). Expiry during a confirmed review could previously allow local deletion after access ended. A late opt-in could also overwrite newer trusted data in another tab.
