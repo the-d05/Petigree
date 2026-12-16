@@ -32,3 +32,22 @@ Run 104 artifact 16919939536 SHA-256 cba7d35c0046e710a37425e7d47fb04083210800cfd
 ## RC2 inspection
 
 Reviewed 45 captures, 15 states at each of 1440 × 900, 800 × 1100 and 360 × 800. The run covers sign-in, Feeding, dry food, treats, radial adjustment, Journal with and without entries, Care with and without entries, Settings collapsed and expanded, two deletion previews, the care report and the emergency report. The original dark palette, pixel sprites and active navigation remain. The expanded product fields made Settings unnecessarily long. The revised view collapses meal windows, planning and each product separately, retaining verification state in each summary. Rechecked the three Settings widths and reran the calibration workflow. No horizontal overflow or page exceptions were reported. Captures and accessibility-tree checks cannot confirm speech, OS installation or tablet ergonomics.
+
+## Cross-browser checks
+
+Use the locked Playwright package after strict installation and a production build. Install the engines with `npx playwright install --with-deps chromium firefox webkit`. Run the following from the project root. Each script starts a separate service with a disposable synthetic database. Run one instance of each script at a time.
+
+```sh
+set -e
+for engine in chromium firefox webkit
+do
+  export PETIGREE_BROWSER="$engine"
+  node scripts/household.mjs
+  node scripts/midnight.mjs
+  node scripts/visual.mjs
+done
+```
+
+The visual suite captures 15 states at three sizes per engine, checks for page errors and horizontal overflow, traverses 15 serving buttons above fixed navigation, verifies named serving dialogs, focus wrap, Escape and focus restoration, and reads all nine portion values. The household suite covers calibration, corrections and reporting. Midnight seeds the fixture before connecting the page, waits for a completed plan response and checks availability before and after a reload. Three WebKit runs had reproduced request errors during the previous reload concurrent with fixture writes. Three subsequent WebKit runs passed without suppressing page errors. The Chromium-specific browser script separately covers the accessibility tree, touch simulation, session state and offline replay.
+
+Firefox at 1440 × 900 left a focused food button behind the fixed tab bar with CSS padding alone. The focus handler now checks actual navigation bounds and scrolls an obscured keyboard target into view. The phone Feeding capture in Firefox uses a small pixel cat and simple silhouettes with readable category names. The recorded portion dialog in WebKit shows a visible focus outline and all four actions at 360 × 800. The dark panels and large text areas dominate the art. The cat is a header accent, with no room scene or household likeness. The food labels remain important for distinguishing the muted icons. Keep the optional scene and private artwork separate from feeding acceptance. Physical gestures, spoken announcements, real-device installation and artwork approval remain open.

@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchBrowser} from './test-browser.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,14 +13,14 @@ try{
  let ready=false;
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+ browser=await launchBrowser();
  const context=await browser.newContext({viewport:{width:800,height:1100}});
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);
- await page.getByLabel('Household password').fill(password);
- await page.getByRole('button',{name:'Sign in'}).click();
- await page.waitForURL(origin+'/');
+ // Seed before connecting the live page. Every ledger write can start an SSE refresh.
+ const authorization='Basic '+Buffer.from('petigree:'+password).toString('base64');
+ const login=await context.request.post(origin+'/api/session/login',{headers:{origin,authorization}});
+ assert.equal(login.status(),204);
  page.setDefaultTimeout(5000);
  const api=context.request;
  const get=async path=>(await api.get(origin+path)).json();
@@ -47,6 +47,10 @@ try{
  const result=await (await api.post(origin+'/api/plan',{headers:{origin}})).json();
  const suggested=result.result.items.reduce((n,item)=>n+foods[item.category].kcalPerServing*item.quantity,0);
  assert.equal(result.result.kcal,suggested+30);
+ const firstPlan=page.waitForResponse(r=>r.url()===origin+'/api/plan'&&r.request().method()==='POST');
+ await page.goto(origin);
+ assert.equal((await firstPlan).status(),200);
+ await page.getByText(/Available includes 30.0 known kcal/).waitFor();
  await page.reload();
  await page.getByText(/Available includes 30.0 known kcal/).waitFor();
  const projection=page.locator("section").filter({has:page.getByRole("heading",{name:"Remaining-day plan reference"})});

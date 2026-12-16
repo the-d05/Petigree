@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchBrowser} from './test-browser.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,7 +13,7 @@ try{
  let ready=false;
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+ browser=await launchBrowser();
  const output=process.env.PETIGREE_VISUAL_DIR??await mkdtemp(join(tmpdir(),'petigree-captures-'));
  await mkdir(output,{recursive:true});
  console.log(output);
@@ -53,11 +53,35 @@ try{
     await capture('Expanded');
    }
    if(name==='Feeding'){
+    // A focused control must stay above the fixed tab bar even on a short phone.
+    const meals=await page.locator('.food:enabled').all();
+    assert.equal(meals.length,15);
+    await page.keyboard.press('Tab');
+    await meals[0].focus();
+    for(const [index,control] of meals.entries()){
+     if(index)await page.keyboard.press('Tab');
+     assert(await control.evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return el===document.activeElement&&box.top>=0&&box.bottom<=document.querySelector('nav').getBoundingClientRect().top;
+     }),'Obscured serving control at '+width);
+    }
     for(const [label,dialog] of [['Dry Food serve','Dry'],['Treats serve','Treats']]){
-     await page.getByRole('button',{name:label,exact:true}).first().click();
+     const trigger=page.getByRole('button',{name:label,exact:true}).first();
+     await trigger.press('Enter');
+     const modal=page.getByRole('dialog',{name:dialog==='Dry'?'Dry food serving':'Treat count'});
+     await modal.waitFor();
+     assert.equal(await modal.getAttribute('aria-modal'),'true');
+     const firstControl=modal.locator('input:enabled,button:enabled').first();
+     await firstControl.evaluate(el=>{if(el!==document.activeElement)throw Error('Missing initial modal focus');});
+     await page.keyboard.press('Shift+Tab');
+     assert(await modal.getByRole('button',{name:'Cancel',exact:true}).evaluate(el=>el===document.activeElement));
+     await page.keyboard.press('Tab');
+     assert(await firstControl.evaluate(el=>el===document.activeElement));
      await page.getByRole('button',{name:'Cancel',exact:true}).waitFor();
      await capture('Dialog'+dialog);
-     await page.getByRole('button',{name:'Cancel',exact:true}).click();
+     await page.keyboard.press('Escape');
+     await modal.waitFor({state:'detached'});
+     assert(await trigger.evaluate(el=>el===document.activeElement),'Restore serving control focus after Escape');
     }
    }
   }
@@ -73,7 +97,14 @@ try{
   await history.waitFor();
   await capture('DiaryPopulated');
   await history.press('Enter');
-  await page.getByRole('slider').waitFor();
+  const slider=page.getByRole('slider',{name:'Accessible portion adjustment'});
+  await slider.waitFor();
+  assert(await slider.evaluate(el=>el===document.activeElement));
+  await slider.press('Home');
+  for(let step=0;step<=8;step++){
+   if(step)await slider.press('ArrowRight');
+   assert.equal(await slider.getAttribute('aria-valuetext'),step+' of 8 eighths, '+(step*12.5)+' percent');
+  }
   const ring=page.getByRole('group',{name:'Consumption adjustment'});
   const removal=ring.getByRole('button',{name:'Remove, record selected portion'});
   await removal.waitFor();
@@ -81,6 +112,8 @@ try{
   assert(visible,'Removal control should be visible at standard viewport '+width);
   await capture('DialogRing');
   await page.keyboard.press('Escape');
+  await ring.waitFor({state:'detached'});
+  assert(await history.evaluate(el=>el===document.activeElement),'Restore Journal control focus after Escape');
   await page.getByRole('button',{name:'Feeding',exact:true}).click();
   await served.click();
   await serving.waitFor();

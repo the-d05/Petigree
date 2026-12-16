@@ -1,4 +1,5 @@
 <script lang="ts">
+ import {containFocus,revealFocus} from '#lib/client/focus';
  import FeedingRetention from '#lib/components/FeedingRetention.svelte';
  import PendingReview from '#lib/components/PendingReview.svelte';
  import Retention from '#lib/components/Retention.svelte';
@@ -255,22 +256,9 @@
  function cancel(){clearHold();held=null;suppress=true;}
  function leave(e:PointerEvent){if(!held&&armedPointer===e.pointerId)clearHold();}
  function focusPanel(node:HTMLElement){
-  const opener=document.activeElement;
-  const controls=()=>Array.from(node.querySelectorAll<HTMLElement>('input:enabled,button:enabled'));
-  const onKey=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'){e.preventDefault();clearHold();dryMeal=null;treatMeal=null;held=null;suppress=false;return;}
-   if(e.key!=='Tab')return;
-   const list=controls(),index=list.indexOf(document.activeElement as HTMLElement);
-   if(index<0||index===(e.shiftKey?0:list.length-1)){
-    e.preventDefault();list[e.shiftKey?list.length-1:0]?.focus();
-   }
-  };
-  node.addEventListener('keydown',onKey);
-  queueMicrotask(()=>{if(node.isConnected&&!(held&&suppress))controls()[0]?.focus({preventScroll:true});});
-  return {destroy(){
-   node.removeEventListener('keydown',onKey);
-   if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true});
-  }};
+  return containFocus(node,()=>{
+   clearHold();dryMeal=null;treatMeal=null;held=null;suppress=false;
+  },()=>!!held&&suppress);
  }
  function keyboardAdjust(r:FoodRecord){
   if(busy||blocked||!ready)return;
@@ -279,7 +267,7 @@
   heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);selected=false;}
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
-<main>
+<main onfocusin={revealFocus}>
  <p id="adjustment-keyboard-help" class="sr-only">Use Shift+F10 or the Journal to adjust consumption without holding.</p>
  <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if offline}<p role="status">Offline. Feeding changes are pending until server confirmation. Care documents and settings require a connection.</p>{/if}
@@ -347,8 +335,8 @@
  <Retention {zone} afterDelete={()=>{clearCare();care=[];attachments=[];attachmentCare='';attachmentFiles=undefined;deleting=null;deleteReason='';void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
 </main>
-{#if dryMeal!==null}<div class="overlay" role="presentation"><div use:focusPanel class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
-{#if treatMeal!==null}<div class="overlay" role="presentation"><div use:focusPanel class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
+{#if dryMeal!==null}<div class="overlay" role="dialog" aria-modal="true" aria-label="Dry food serving"><div use:focusPanel class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
+{#if treatMeal!==null}<div class="overlay" role="dialog" aria-modal="true" aria-label="Treat count"><div use:focusPanel class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
 {#if held}
  <div class="overlay" role="dialog" aria-modal="true" aria-label="Adjust recorded consumption"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
  <h2>{foodLabels[held.food.category]}</h2><small>{held.offered} offered · {held.consumed===null?'Consumption unknown':held.consumed+' previously recorded'}{held.discarded?' · '+held.discarded+' discarded':''}</small>
@@ -391,6 +379,7 @@ form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font
  nav{gap:5px;background:#17222efc;border-top:2px solid #465b6b;padding:9px 6px calc(9px + env(safe-area-inset-bottom))}
  nav button{flex:1;max-width:176px;padding:6px 1px}
  nav button.active{background:#a5d9c5;color:#142e33;border-color:#bfecd9;font-weight:700}
+ :global(html){scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}
  main :global(:focus-visible){outline:3px solid #ffe29f;outline-offset:2px}
  main :global(input),main :global(select),main :global(textarea){min-width:0;max-width:100%;min-height:44px;font:inherit;color:inherit;background:#172636;border:1px solid #8293a1;padding:8px;border-radius:4px}
  main :global(input[type=checkbox]){min-height:22px;width:22px;accent-color:#a5d9c5}

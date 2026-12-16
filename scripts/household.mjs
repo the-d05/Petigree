@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchBrowser} from './test-browser.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,7 +13,7 @@ try{
  let ready=false;
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+ browser=await launchBrowser();
  const context=await browser.newContext({viewport:{width:800,height:1100}});
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));

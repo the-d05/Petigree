@@ -46,3 +46,31 @@ jobs:
       - name: Enforce HTTPS regression result
         if: always()
         run: test '${{ steps.tls.outcome }}' = success
+  browser:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      PETIGREE_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci --strict-peer-deps --engine-strict --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node scripts/household.mjs
+      - run: node scripts/midnight.mjs
+      - run: node scripts/visual.mjs
+        env:
+          PETIGREE_VISUAL_DIR: ${{ runner.temp }}/petigree-visual
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-visual-captures-${{ matrix.browser }}
+          path: ${{ runner.temp }}/petigree-visual
+          if-no-files-found: warn
+          retention-days: 7
