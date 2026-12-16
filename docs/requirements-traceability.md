@@ -23,7 +23,7 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 | N08 | Persistent plan snapshots and future-only replanning | V | plan-store.ts; run 87 |
 | N09 | Stable plan preference and product-specific limits | V | plan-store.ts and planner.test.ts verify same-day stability preference and limits across versions (B2) |
 | J01 | Chronological event diary | V | diary.ts and diary.test.ts order active care and feeding changes by local date, retain reversal references and quantities (B2) |
-| J02 | 7/30/90/365-day summaries and coverage | V | history.test.ts and smoke.mjs verify annual coverage across leap day, incomplete periods and printable report (local batch B1) |
+| J02 | 7/30/90/365-day summaries and coverage | V | history.test.ts, journal.test.ts and household.mjs cover incomplete windows, local day boundaries, care summaries and corrections |
 | J03 | Appetite, preference, moisture and enrichment | V | observation.ts and care.test.ts distinguish missing from zero, reject invalid values. smoke.mjs checks report (B2) |
 | C01 | Vet, vaccine, grooming, weight and BCS | V | care.ts; run 92 |
 | C02 | Medication and recurrence without invented instructions | V | care.test.ts verifies duplicate confirmation bound to prior record, DST gaps, folds and calendar recurrence (B2) |
@@ -36,10 +36,10 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 | A03 | UTC/IANA, DST, receipt timestamps and skew validation | V | calendar.test.ts, store.ts and smoke.mjs verify DST, separate receipt and rejection of future events before mutation (local batch B1) |
 | A04 | SSE and multiple device consistency | V | browser.mjs; run 89 |
 | A05 | Offline queue, restart and explicit pending status | P | Run 105 offline recovery, Chromium installability and cache scope pass. A05.03 reopened: selective per-entry reconciliation passed local Chromium and hosted run 115 at 288f355. Physical PWA install open. |
-| A06 | Session authentication, CSRF, private scope | V | Run 105 synthetic HTTPS, security headers, revoked stream, authorization and body limit pass |
+| A06 | Session authentication, CSRF, private scope | V | Synthetic HTTPS, security headers, revoked stream and body limits. See session.test.ts and tab-session.mjs for rotation and sign-out |
 | A07 | Structured operational logging without private payloads | V | hooks.server.ts and smoke.mjs verify structured response logs with fixed fields and no credentials, paths or record contents (local batch B1) |
 | A08 | Backup restore, migration and upgrade safety | V | store.test.ts verifies populated version zero migration, reversal and audit count. smoke.mjs restores snapshot into fresh process (local batch B1) |
-| A09 | Dependency lock, CI and full audit | P | RC2 clean local audit and strict install. Run 115 passed full validation on 288f355; exact evidence required for future application revisions |
+| A09 | Dependency lock, CI and full audit | P | Clean archive comparison and production-only recovery passed [hosted CI on c78a500](https://github.com/the-d05/Petigree/actions/runs/49745906492). Check replacement application SHA separately |
 | A10 | Generic original artwork and reduced motion | V | CatSprite/FoodSprite; run 92 |
 | A11 | No telemetry, no private data, single-pet scope | V | architecture and repository review |
 | E01 | Real HTTPS and LXC deployment acceptance | E | deployment.md; no deployment authorized |

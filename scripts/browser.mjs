@@ -1,3 +1,5 @@
+import {checkTabSignOut} from './tab-session.mjs';
+import {interruptAcknowledgment} from './interrupted-ack.mjs';
 import {testSelectiveConflict} from './selective-conflict-browser.mjs';
 import {testReconnect} from './reconnect-browser.mjs';
 import {testRetention} from './retention-browser.mjs';
@@ -102,16 +104,20 @@ try{
  await page.reload();
  await page.getByText('2 pending record(s).',{exact:false}).waitFor();
  const isLedger=(r,method,status)=>r.url()===origin+'/api/ledger'&&r.request().method()===method&&r.status()===status;
+ const checkRollback=await interruptAcknowledgment(page);
  const acknowledgment=page.waitForResponse(r=>isLedger(r,'POST',200));
- const idle=page.waitForResponse(r=>isLedger(r,'GET',204));
  await context.setOffline(false);
  const ack=await (await acknowledgment).json();
  assert.equal(ack.events.length,1);assert.equal(ack.from.revision+1,ack.revision);
  assert.equal(ack.records,undefined);
+ const checkRetry=await checkRollback(ack);
+ const idle=page.waitForResponse(r=>isLedger(r,'GET',204));
+ await context.setOffline(false);
  assert((await idle).request().headers()['x-petigree-after']);
  await page.getByText('2 pending record(s).',{exact:false}).waitFor({state:'detached'});
  await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached'});
  const synced=await (await context.request.get(origin+'/api/ledger')).json();
+ await checkRetry(synced);
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='pate'));
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='lickable'));
  // Independent authenticated tablet and stale revision rejection.
@@ -253,6 +259,7 @@ try{
  await page.getByRole('button',{name:'Feeding',exact:true}).click();
  await breakfast.getByRole('button',{name:'Paté serve',exact:true}).click();
  const newState=await waitForRevision(reset.revision);assert.equal(newState.generation,reset.generation);
+ await checkTabSignOut(page,origin);
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{

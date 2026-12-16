@@ -65,6 +65,9 @@ function canonical(value: unknown): string {
   }
   throw new Error('Invalid request payload');
 }
+export function eventFingerprint(input:{at:string;action?:Action;reverse?:string}){
+ return canonical(input.action?{action:input.action,at:input.at}:{reverse:input.reverse,at:input.at});
+}
 function prepare(state:Ledger,id:string,at:string,expected:number,fingerprint:string):boolean {
   requireCondition(typeof id==='string' && id.length>0 && Number.isFinite(Date.parse(at)),'Invalid event metadata');
   const existing=state.events.find(e=>e.id===id);
@@ -76,7 +79,7 @@ function prepare(state:Ledger,id:string,at:string,expected:number,fingerprint:st
   return true;
 }
 export function execute(state:Ledger,action:Action,eventId:string,at:string,expected=state.revision):Ledger {
-  const fingerprint=canonical({action,at});
+  const fingerprint=eventFingerprint({action,at});
   if(!prepare(state,eventId,at,expected,fingerprint)) return state;
   requireCondition(typeof action.id==='string' && action.id.length>0,'Invalid serving ID');
   requireCondition(['serve','observe','discard','finalize','remove'].includes(action.type),'Unknown action');
@@ -161,7 +164,7 @@ export function redoTarget(state:Ledger):string|undefined{
 // Reverse a specific event only when no later effective event has touched
 // its affected records. Reversals are themselves reversible audit events.
 export function reverseEvent(state:Ledger,targetId:string,eventId:string,at:string,expected=state.revision):Ledger {
-  const fingerprint=canonical({reverse:targetId,at});
+  const fingerprint=eventFingerprint({reverse:targetId,at});
   if(!prepare(state,eventId,at,expected,fingerprint)) return state;
   const target=state.events.find(e=>e.id===targetId);
   requireCondition(target,'Unknown event to reverse');

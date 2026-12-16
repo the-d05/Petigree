@@ -1,5 +1,6 @@
 import {syncHeaders,type Delta} from '../domain/sync';
-import {applyDelta} from '../domain/feeding';
+import {applyDelta,eventFingerprint} from '../domain/feeding';
+import {unaffectedDays} from '../domain/attestations';
 import type {Action,Ledger,Change} from '../domain/feeding';
 export interface Pending {generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}
 function openDb():Promise<IDBDatabase>{
@@ -12,13 +13,12 @@ function openDb():Promise<IDBDatabase>{
 async function transact<T>(mode:IDBTransactionMode,fn:(store:IDBObjectStore)=>IDBRequest<T>,storeName='requests'):Promise<T>{
  const db=await openDb();
  try{return await new Promise<T>((resolve,reject)=>{
-  const tx=db.transaction(storeName,mode),request=fn(tx.objectStore(storeName));
+  const tx=db.transaction(storeName,mode,{durability:mode==='readwrite'?'strict':'default'}),request=fn(tx.objectStore(storeName));
   tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
  });}finally{db.close();}
 }
 export async function pending(){return (await transact('readonly',s=>s.getAll()) as Pending[]).sort((a,b)=>a.expected-b.expected||a.at.localeCompare(b.at));}
 export async function enqueue(request:Pending){await transact('readwrite',s=>s.add(request));}
-export async function removePending(eventId:string){await transact('readwrite',s=>s.delete(eventId));}
 export class SessionExpired extends Error {}
 export class SyncConflict extends Error {}
 export async function pullLedger(base:Ledger):Promise<Ledger>{
@@ -50,12 +50,58 @@ export async function deliver(request:Pending,base?:Ledger):Promise<Ledger>{
  if(!res.ok)throw Error('Server unavailable');
  const ledger=await decodeLedger(res,base);
  if(ledger.generation!==request.generation)throw new SyncConflict('Feeding history was reset');
- if(!ledger.events?.some(e=>e.id===request.eventId))throw Error('Server acknowledgment missing');
- await removePending(request.eventId);
+ const event=ledger.events?.find(e=>e.id===request.eventId);
+ if(!event)throw Error('Server acknowledgment missing');
+ if(event.fingerprint!==eventFingerprint(request))throw new SyncConflict('Server acknowledgment payload differs');
+ await commitQueue(ledger,s=>s.get(request.eventId),(store,current)=>{
+  if(!current)return;
+  if(!sameReviewed([current as Pending],[request]))throw new SyncConflict('Pending record changed during delivery');
+  store.delete(request.eventId);
+ });
  return ledger;
 }
 
 export interface OfflineSnapshot<P>{profile:P;ledger:Ledger;completeDays:string[];expires:number}
+type TrustedCopy=OfflineSnapshot<{zone:string;revision?:number}>;
+
+// Never create or renew device trust as a side effect of a server response.
+// A late acknowledgment from another tab cannot roll back a newer snapshot.
+export function advanceCopy(copy:TrustedCopy|undefined,ledger:Ledger):TrustedCopy|undefined{
+ if(!copy||copy.expires<=Date.now())return;
+ if(copy.ledger.revision>=ledger.revision)return copy;
+ if(copy.ledger.generation!==ledger.generation)return;
+ return {...copy,ledger,completeDays:unaffectedDays(copy.completeDays,copy.ledger,ledger,copy.profile.zone)};
+}
+
+// The queue and offline ledger are one commit. In particular, a quota error
+// or tab shutdown while saving the ledger must leave the request retryable.
+async function commitQueue(ledger:Ledger,read:(store:IDBObjectStore)=>IDBRequest,
+ update:(store:IDBObjectStore,rows:unknown)=>void){
+ const db=await openDb();
+ try{
+  await new Promise<void>((resolve,reject)=>{
+   const tx=db.transaction(['requests','snapshot'],'readwrite',{durability:'strict'});
+   const requests=tx.objectStore('requests'),snapshot=tx.objectStore('snapshot');
+   const rows=read(requests),saved=snapshot.get('feeding');
+   let failure:unknown;
+   tx.oncomplete=()=>resolve();
+   tx.onabort=()=>reject(failure??tx.error??Error('Offline storage update interrupted'));
+   // IndexedDB executes reads in order. Issue both writes synchronously
+   // inside the last success handler, while its transaction is active.
+   saved.onsuccess=()=>{
+    try{
+     update(requests,rows.result);
+     const copy=saved.result as TrustedCopy|undefined;
+     const next=advanceCopy(copy,ledger);
+     if(next!==copy){
+      if(next)snapshot.put(next,'feeding');
+      else snapshot.delete('feeding');
+     }
+    }catch(error){failure=error;tx.abort();}
+   };
+  });
+ }finally{db.close();}
+}
 // Read and conditionally modify under one transaction, including across tabs.
 async function guarded<T>(name:string,read:(store:IDBObjectStore)=>IDBRequest,apply:(store:IDBObjectStore,value:unknown)=>T){
  const db=await openDb();
@@ -149,7 +195,7 @@ export function sameReviewed(actual:Pending[],reviewed:Pending[]){
 export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonly string[],preview:(state:Ledger,entry:Pending)=>Ledger){
  const review=reviewPending(base,reviewed,discarded,preview);
  if(review.unresolved)throw new SyncConflict('Resolve each remaining conflict before applying the review.');
- return guarded('requests',s=>s.getAll(),(store,rows)=>{
+ return commitQueue(base,s=>s.getAll(),(store,rows)=>{
   if(!sameReviewed(rows as Pending[],reviewed))throw Error('Pending records changed. Review again.');
   for(const row of review.rows){
    if(row.status==='discard'||row.status==='acknowledged')store.delete(row.request.eventId);

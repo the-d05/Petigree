@@ -13,4 +13,6 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 
 8. Serving history now has a date filter and bounded pages. Full initial transfer, client-side sorting, and reading all attachment metadata on a care change remain scaling limits. Recheck scrolling and cross-device refresh on the intended hardware.
 
+9. [Interrupted sync and sign-out](household-sync.md#interrupted-writes-and-sign-out) have synthetic browser coverage. Confirm tab suspension, IndexedDB eviction and offline expiry on the physical device. Older browsers without BroadcastChannel rely on subsequent authenticated requests to observe session invalidation.
+
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

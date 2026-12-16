@@ -31,7 +31,7 @@ const authorize:Handle=async({event,resolve})=>{
   if(throttled())return new Response('Too many sign-in attempts',{status:429,headers:{'Retry-After':'60','Cache-Control':'no-store'}});
   if(!basic){failures.push(Date.now());return new Response('Credentials required',{status:401,headers:{'Cache-Control':'no-store'}});}
   failures.length=0;
-  revokeSession(token);const issued=createSession(secret);
+  const issued=createSession(secret,token);
   return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session='+issued+'; Path=/; Max-Age='+sessionMaxAge+'; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});
  }
  return resolve(event);

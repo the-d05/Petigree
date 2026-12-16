@@ -1,3 +1,9 @@
+# Offline recovery and session changes, December 16, 2026
+
+The preceding [application revision c78a500](https://github.com/the-d05/Petigree/commit/c78a500a8cc83f600d1d6ddf65b8a53b71840ca8) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49745906492), including the compressed package comparison, production-only smoke, HTTPS regression, browser workflows and full dependency audit. Local Node 24.24.0 builds of that revision produced identical archives with SHA-256 `166c6eaf47ad5c1b64357ff6676a582064e3faee8ba817f12edcf4db2831e712`. Compare within one toolchain as described in [runtime packaging](runtime-package.md).
+
+The replacement revision adds [atomic local acknowledgment and session changes](household-sync.md#interrupted-writes-and-sign-out). Verify the exact commit in [branch CI](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) before relying on its result. The [open gates](completion-backlog.md) include physical installation, spoken interaction, infrastructure and household decisions. No staging, deployment or main merge is authorized. Entries below are historical.
+
 # Scheduled recovery increment
 
 The preceding application f7b3cb179c957224ee32b547a74cf48346275004 passed [hosted validation](https://github.com/the-d05/Petigree/actions/runs/49689950195). The new [backup cycle](scheduled-backups.md) passed local synthetic smoke and systemd-analyze verify on systemd 257. No units were installed or enabled. Hosted validation of the new revision and the [remaining gates](completion-backlog.md) are required.

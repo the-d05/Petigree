@@ -21,3 +21,13 @@ Care summaries include today and the preceding calendar days in the selected 7, 
 ## Evidence and limits
 
 The household browser script checks unsaved edits during another client's profile and care corrections, disabled stale saves, a refreshed recorded plan, date filtering, and corrected moisture totals. Journal, outbox, synchronization and retention tests cover local dates, split revisions, session boundaries and committed changes. A full cold ledger transfer, in-memory sorting and full care metadata reload after a care change remain. Test actual tablet scrolling and spoken controls separately.
+
+## Interrupted writes and sign-out
+
+A server acknowledgment must have the expected history generation, event ID and canonical action or reversal fingerprint. The client compares the stored request with the submitted payload before removing it. An IndexedDB transaction updates the trusted ledger and the queue together, requesting strict durability. Selective conflict review uses the same two stores. A failure leaves the pending work available for an idempotent retry. A server commit and a browser commit remain separate operations.
+
+The transaction advances only an existing unexpired copy without extending its deadline. The planner and Journal exclude affected serving dates from previous completeness attestations during local replay, including changes to earlier servings and reversals. A later server refresh can supply fresh marks.
+
+Explicit sign-out requires an empty local queue. It removes device trust before requesting server revocation. If the network request fails, the interface reports that sign-out is unconfirmed and the removed copy stays removed. On browsers with Web Locks, explicit opt-in and sign-out serialize across tabs. BroadcastChannel carries only local removal and sign-out signals. Independent sessions on other devices stay signed in. A disconnected device cannot learn about remote revocation until it reconnects.
+
+The Chromium regression in [interrupted-ack.mjs](../scripts/interrupted-ack.mjs) aborts the local transaction after the first server acknowledgment, checks both stores after rollback and offline reload, then verifies exactly one committed event per queued ID and the unchanged trust deadline. This simulates a transaction abort. Physical power loss, storage eviction, frozen tabs and device-specific browser behavior require separate evidence.

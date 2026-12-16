@@ -12,6 +12,9 @@
  let servingDate=$state(''),requestedPage=$state(0);
  let diaryDate=$state('');
  import {onMount} from 'svelte';
+ import {deviceEvents,changeTrust} from '#lib/client/device-events';
+ let device:ReturnType<typeof deviceEvents>|undefined;
+ let endingSession=false;
  import FoodSprite from '#lib/components/FoodSprite.svelte';
  import CatSprite from '#lib/components/CatSprite.svelte';
  import {enqueue,pending,deliver,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
@@ -21,13 +24,14 @@
  import {dryCarryover,dailyHistory,historyTrends,describePeriod} from '#lib/domain/history';
  import {plan} from '#lib/domain/planner';
  import {localDay} from '#lib/domain/calendar';
+ import {unaffectedDays} from '#lib/domain/attestations';
  let ledger:Ledger=$state(emptyLedger());
  let tab=$state('Feeding');
  let error=$state('');
  let busy=$state(false);
  let queued=$state(0), blocked=$state(false);
  let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
- let confirmed:Ledger=emptyLedger();
+ let confirmed=$state.raw<Ledger>(emptyLedger());
  import {matchesPlan,type RecordedPlan} from '#lib/domain/plan-context';
  let profileRevision=$state(0),draftRevision=$state(0);
  import type {Preference} from '#lib/domain/planner';
@@ -41,23 +45,76 @@
   mealWindows=profile.mealWindows??defaultWindows;foods=profile.foods;
   zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;
  }
- async function enableOffline(){try{if(offline||!ready||blocked)return;await refresh();if(offline||!ready||blocked)return;trustedDevice=true;snapshotExpiry=Date.now()+12*60*60*1000;await cacheFeeding(true);}catch(e){trustedDevice=false;error=String(e);}}
- async function disableOffline(){trustedDevice=false;snapshotExpiry=0;await clearSnapshot();}
+ async function enableOffline(){
+  if(offline||!ready||blocked||busy||endingSession)return;
+  busy=true;
+  try{
+   await changeTrust(async()=>{
+    if(endingSession||!navigator.onLine)return;
+    await refresh();
+    if(offline||!ready||blocked||endingSession)return;
+    trustedDevice=true;snapshotExpiry=Date.now()+12*60*60*1000;
+    await cacheFeeding(true);
+   });
+  }catch(e){trustedDevice=false;snapshotExpiry=0;error=String(e);}
+  finally{busy=false;}
+ }
+ async function disableOffline(){
+  await clearSnapshot();
+  trustedDevice=false;snapshotExpiry=0;
+  device?.notify('offline-removed');
+ }
+ async function signOut(){
+  if(busy||endingSession||queued)return;
+  busy=true;
+  try{
+   if((await pending()).length){error='Sync pending records before signing out.';return;}
+   // Clear the offline copy before requesting revocation. A storage failure
+   // must not leave a readable copy behind a successful sign-out screen.
+   if(!navigator.onLine){error='Reconnect to sign out.';return;}
+   await changeTrust(async()=>{
+    if(endingSession)return;
+    await disableOffline();
+    const res=await fetch('/api/session/logout',{method:'POST'});
+    if(!res.ok&&res.status!==401)throw Error('Sign-out failed');
+    leaveSession(true);
+   });
+  }catch{error='Sign-out could not be confirmed. Check the connection and browser storage, then try again.';}
+  finally{busy=false;}
+ }
  function preview(base:Ledger,request:Pending){if(base.generation!==request.generation)throw new SyncConflict('Feeding history was reset');return request.action?execute(base,request.action,request.eventId,request.at,request.expected):reverseEvent(base,request.reverse!,request.eventId,request.at,request.expected);}
  function project(requests:Pending[]){
   queued=requests.length;
   try{ledger=requests.reduce(preview,confirmed);}
   catch{ledger=confirmed;blocked=true;throw new SyncConflict();}
  }
+ function leaveSession(notify:boolean){
+  if(endingSession)return;
+  endingSession=true;ready=false;held=null;pendingReview=null;clearHold();
+  if(notify)device?.notify('signed-out');
+  location.replace('/login');
+ }
  async function expiredSession(){
+  if(endingSession)return;
   ready=false;
-  try{await disableOffline();}finally{location.replace('/login');}
+  try{await clearSnapshot();}finally{leaveSession(true);}
  }
  let previousAngle:number|null=null, ringPosition=0;
  let day=$state('');
  let completeDays=$state<string[]>([]);
+ function acceptLedger(next:Ledger){
+  if(next!==confirmed)completeDays=unaffectedDays(completeDays,confirmed,next,zone);
+  confirmed=next;
+ }
+ async function drainQueue(requests:Pending[]){
+  for(const request of requests){
+   acceptLedger(await deliver(request,confirmed));
+   project(await pending());
+  }
+ }
  let historyDay=$state('');
  let zone=$state('America/New_York');
+ let visibleDays=$derived(unaffectedDays(completeDays,confirmed,ledger,zone));
  let petName=$state('My pet');
  let minEnergy=$state<number|undefined>(undefined),maxEnergy=$state<number|undefined>(undefined),treatLimit=$state(30);
  let savedTarget=$state<{min:number;max:number;source?:string}|null>(null);
@@ -149,7 +206,7 @@
    if(snapshot.profileRevision===profileRevision)savedPlan=snapshot;
   }catch{savedPlan=null;error='Unable to refresh the plan. Check the connection and household settings.';}
  }
- let recommendation=$derived(recordedPlan?.result??(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals}):null));
+ let recommendation=$derived(recordedPlan?.result??(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,visibleDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals}):null));
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -172,7 +229,7 @@
    if(next.generation!==base.generation){
     ledger=next;completeDays=[];savedPlan=null;await disableOffline();
    }
-   confirmed=next;updateClock();
+   acceptLedger(next);updateClock();
    if(next!==base)await cacheFeeding();
    project(await pending());
   }catch(e){
@@ -181,7 +238,7 @@
    offline=true;error=String(e);
   }
  }
- let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
+ let trends=$derived(day?historyTrends(records,visibleDays,zone,day):[]);
  async function updateHistory(res:Response){
   if(res.status===401){await expiredSession();return;}
   if(!res.ok)return;
@@ -249,7 +306,7 @@
  if(busy||held||armedPointer!==undefined||pendingReview)return;
  busy=true;
  try{if(!navigator.onLine)return;if(!ready||offline){await loadSettings();if(!ready||offline)return;}const requests=await pending();queued=requests.length;blocked=false;
- for(const request of requests){confirmed=await deliver(request,confirmed);await cacheFeeding();project(await pending());}
+ await drainQueue(requests);
  await refresh();await loadHistory();await recordPlan();
  }catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=blocked?'Pending record conflicts with server history. Review individual entries before retrying or discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
@@ -279,18 +336,50 @@
     throw Error('Server history changed. Review again.');
    await replaceReviewed(current.entries,latest,discarded,preview);
    pendingReview=null;
-   confirmed=latest;blocked=false;error='';
+   acceptLedger(latest);blocked=false;error='';
    project(await pending());
   }catch(e){pendingReview=null;error=String(e);return;}
   finally{busy=false;}
   await flush();
  }
  async function refreshBlocked(){if(busy||held||armedPointer!==undefined||pendingReview||!navigator.onLine)return;busy=true;try{await refresh();}finally{busy=false;}}
- onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(trustedDevice&&snapshotExpiry<=Date.now()){trustedDevice=false;snapshotExpiry=0;void readSnapshot();if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}}if(!busy&&!held){if(blocked)void refreshBlocked();else void flush();}},5000);const reconnect=()=>{offline=true;void flush();};window.addEventListener('online',reconnect);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>confirmed.revision&&!busy&&!held){if(blocked)void refreshBlocked();else void flush();}}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearHold();window.removeEventListener('online',reconnect);};});
+ onMount(()=>{
+  device=deviceEvents(event=>{
+   if(event==='signed-out'){leaveSession(false);return;}
+   trustedDevice=false;snapshotExpiry=0;
+   if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');}
+  });
+  void loadSettings().then(flush);
+  const poll=()=>{
+   if(endingSession)return;
+   if(ready)updateClock();
+   if(trustedDevice&&snapshotExpiry<=Date.now()){
+    trustedDevice=false;snapshotExpiry=0;void readSnapshot();
+    if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}
+   }
+   if(!busy&&!held){if(blocked)void refreshBlocked();else void flush();}
+  };
+  const t=setInterval(poll,5000);
+  const reconnect=()=>{offline=true;void flush();};
+  window.addEventListener('online',reconnect);
+  const stream=new EventSource('/api/ledger/stream');
+  stream.onmessage=e=>{
+   try{
+    const {revision}=JSON.parse(e.data);
+    if(revision>confirmed.revision&&!busy&&!held&&!endingSession){
+     if(blocked)void refreshBlocked();else void flush();
+    }
+   }catch{ /* polling remains active */ }
+  };
+  return ()=>{
+   stream.close();clearInterval(t);clearHold();window.removeEventListener('online',reconnect);
+   device?.close();device=undefined;
+  };
+ });
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
-  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;const requests=await pending();for(const entry of requests){confirmed=await deliver(entry,confirmed);await cacheFeeding();project(await pending());}}
+  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;await drainQueue(await pending());}
   catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
   finally{busy=false;}
  }
@@ -392,7 +481,7 @@
  </section>
  {#each reviewPrompts(care) as prompt}<p>{prompt}</p>{/each}
  <JournalSummary {care} {day} {zone} {offline}/>
- <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section>
+ <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!visibleDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section>
  <section><h2>Feeding history</h2>
  <label>Serving date <input type="date" value={servingDate} onchange={e=>{servingDate=e.currentTarget.value;requestedPage=0;}}/></label>
  {#if servingDate}<button onclick={()=>{servingDate='';requestedPage=0;}}>Show all dates</button>{/if}
@@ -434,7 +523,7 @@
  <label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset></details>
  {#each categories as category}
  <details class="settings-block"><summary>{foodLabels[category]} · {draftFoods[category].verified?'Verified':'Review label'}</summary>
- <fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset></details>{/each}<button disabled={draftRevision!==profileRevision} type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
+ <fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset></details>{/each}<button disabled={draftRevision!==profileRevision} type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={signOut}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button disabled={busy} onclick={()=>void changeTrust(disableOffline)}>Remove local feeding copy</button>{:else}<button disabled={busy||offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
  <FeedingRetention unavailable={offline||!ready||queued>0||blocked} afterDelete={async()=>{await disableOffline();savedPlan=null;completeDays=[];await refresh();await loadHistory();}}/>
  <Retention {zone} afterDelete={()=>{clearCare();care=[];attachments=[];attachmentCare='';attachmentFiles=undefined;deleting=null;deleteReason='';void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>

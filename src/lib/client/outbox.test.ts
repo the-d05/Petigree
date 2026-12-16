@@ -109,3 +109,30 @@ it('preserves newer settings and acknowledged servings from separate tabs withou
  expect(mergeSnapshot(newerLedger,{...newerProfile,expires:common.expires+1})).toBeUndefined();
  expect(mergeSnapshot(newerLedger,{...newerProfile,ledger:{...emptyLedger(),generation:'reset'}})).toBeUndefined();
 });
+
+import {advanceCopy} from './outbox';
+import {reverseEvent} from '../domain/feeding';
+import {unaffectedDays} from '../domain/attestations';
+it('advances a trusted offline copy without renewing trust or losing unrelated marked dates',()=>{
+ const action={type:'serve' as const,id:'food',petId:'default',meal:'breakfast' as const,offered:1,
+  food:{id:'v',category:'pate' as const,verified:true,adequacy:'complete' as const,kcalPerServing:30}};
+ const ledger=execute(emptyLedger(),action,'first','2026-01-03T01:30:00Z',0);
+ const copy={profile:{zone:'America/New_York',revision:4},ledger,expires:Date.now()+60000,completeDays:['2026-01-01','2026-01-02']};
+ const corrected=execute(ledger,{type:'observe',id:'food',consumed:0.5},'second','2026-01-03T12:00:00Z',1);
+ const next=advanceCopy(copy,corrected)!;
+ expect(next).toEqual({...copy,ledger:corrected,completeDays:['2026-01-01']});
+ expect(advanceCopy(next,ledger)).toBe(next);
+ expect(advanceCopy(undefined,corrected)).toBeUndefined();
+ expect(advanceCopy({...copy,expires:0},corrected)).toBeUndefined();
+ expect(advanceCopy(copy,{...corrected,generation:'reset'})).toBeUndefined();
+ const reversed=reverseEvent(ledger,'first','undo','2026-01-03T12:00:00Z',1);
+ expect(unaffectedDays(copy.completeDays,ledger,reversed,copy.profile.zone)).toEqual(['2026-01-01']);
+ expect(unaffectedDays(copy.completeDays,ledger,{...corrected,events:[]},copy.profile.zone)).toEqual([]);
+});
+it('does not remove a queued entry when an acknowledgment has the right ID but different content',async()=>{
+ const action={type:'serve' as const,id:'food',petId:'default',meal:'breakfast' as const,offered:1,
+  food:{id:'v',category:'pate' as const,verified:true,adequacy:'complete' as const,kcalPerServing:30}};
+ const server=execute(emptyLedger(),action,request.eventId,request.at,0);
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(server)));
+ await expect(deliver(request)).rejects.toThrow('payload differs');
+});
