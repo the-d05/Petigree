@@ -1,3 +1,9 @@
+# Past log review and plan continuity, December 16, 2026
+
+The preceding [5a97978](https://github.com/the-d05/Petigree/commit/5a979788d61450d0527b46a6f29e5f10de9e1065) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49920461340). Two new tests reproduced a stale confirmation succeeding after a correction and a server plan retaining portions from a superseded settings revision. Both pass with the [updated history checks](household-sync.md#review-a-past-log-on-two-devices) and version 7 plan inputs. Existing archives are preserved.
+
+Local Node 24.24.0 validation passed 185 unit tests, type and worker checks, build, synthetic restart, backup and restore, and HTTPS regression. Confirm the browser race and package on the current [Actions run](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation). [Readiness](development-status.md) is tracked by demonstrated workflows and the remaining external decisions. The previously distributed package predates these fixes.
+
 # Preserve offline work across delayed review and opt-in, December 16, 2026
 
 [dd2775f](https://github.com/the-d05/Petigree/commit/dd2775f1956604ecef4c1697907128e0daf6acb3) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49918554845). Its trial package predates the [review and opt-in fixes](household-sync.md#expiry-during-a-discard-decision). Expiry during a confirmed review could previously allow local deletion after access ended. A late opt-in could also overwrite newer trusted data in another tab.

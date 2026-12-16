@@ -37,6 +37,7 @@
  import {dryCarryover,dailyHistory,historyTrends,describePeriod} from '#lib/domain/history';
  import {plan} from '#lib/domain/planner';
  import {localDay} from '#lib/domain/calendar';
+ import {historyHeader,matchesHistory} from '#lib/domain/history-review';
  import {unaffectedDays} from '#lib/domain/attestations';
  let ledger:Ledger=$state.raw(emptyLedger());
  let tab=$state('Feeding');
@@ -164,6 +165,9 @@
   recovery=true;blocked=true;pendingReview=null;syncError=e.message;
  }
  let historyDay=$state('');
+ let historyStamp=$state<string|null>(null);
+ let historyNotice=$state('');
+ let historyAvailable=$derived(ready&&!offline&&!blocked&&!queued&&ledger.revision===confirmed.revision&&matchesHistory(historyStamp,confirmed.revision,profileRevision));
  let zone=$state('America/New_York');
  let visibleDays=$derived(unaffectedDays(completeDays,confirmed,ledger,zone));
  let petName=$state('My pet');
@@ -187,6 +191,7 @@
  let elapsedMeals=$derived(elapsedAt(localMinute,mealWindows));
  let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':category==='dry'?'1/8 cup':'serving'}])) as Record<Category,Product>);
  let records=$derived(Object.values(ledger.records));
+ let selectedCount=$derived(historyDay?records.filter(r=>localDay(r.servedAt,zone)===historyDay).length:0);
  let historyRows=$derived(servingHistory(records,zone,servingDate));
  let visibleHistory=$derived(historyPage(historyRows,requestedPage));
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
@@ -268,22 +273,49 @@
  let trends=$derived(day?historyTrends(records,visibleDays,zone,day):[]);
  async function updateHistory(res:Response){
   if(accessDenied(res)){await expiredSession();return;}
-  if(!res.ok)return;
+  if(!res.ok){historyStamp=null;return;}
   const dates=await res.json() as string[];
+  const stamp=res.headers.get(historyHeader);
+  if(endingSession||!matchesHistory(stamp,confirmed.revision,profileRevision)){
+   historyStamp=null;
+   return;
+  }
+  historyStamp=stamp;
   if(dates.length!==completeDays.length||dates.some((date,i)=>date!==completeDays[i])){
    completeDays=dates;savedPlan=null;
    if(ready)await cacheFeeding();
   }
  }
- async function loadHistory(){
-  const response=await apiFetch('/api/history');
+ async function loadHistory(response?:Response){
+  response??=await apiFetch('/api/history');
   await updateHistory(response);
   if(response.ok){
    try{await careJournal.sync(response.headers.get('x-petigree-care-version'));}
    catch{error='Care history may be out of date. Reconnect before relying on reminders.';}
   }
  }
- async function markDay(complete:boolean){try{const res=await requestPrivate('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');await updateHistory(res);}catch(e){error=String(e);}}
+ async function markDay(complete:boolean){
+  if(busy||!historyAvailable||!historyStamp||!access.check()||!navigator.onLine)return;
+  const selected=historyDay,stamp=historyStamp;
+  busy=true;historyNotice='';historyStamp=null;
+  try{
+   const res=await requestPrivate('/api/history',{method:'POST',
+    headers:{'content-type':'application/json',[historyHeader]:stamp},
+    body:JSON.stringify({day:selected,complete})});
+   if(res.status===409){
+    historyNotice='History changed. Review the updated day before trying again.';
+    await refresh();
+    if(!endingSession&&!offline&&!blocked){await loadHistory();await recordPlan();}
+    return;
+   }
+   if(!res.ok){historyNotice='Could not change this day. Check the date and feeding records.';return;}
+   await updateHistory(res);
+   if(!historyStamp){historyNotice='Refresh to verify this day before relying on it.';return;}
+   await recordPlan();
+  }catch{
+   historyNotice='Change unconfirmed. Reconnect and check this day before trying again.';
+  }finally{busy=false;}
+ }
  async function loadSettings(){
   try{
    // Bootstrap the cursor only once. Always recheck unexpired trust at
@@ -303,10 +335,15 @@
    if(endingSession)return;
    if(!ready||(received.revision??0)>=profileRevision)applyProfile(received);
    await careJournal.apply(careResponse,epoch);
-   await loadHistory();
    if(endingSession)return;
+   // Observe a denial before any ledger outage can trigger offline fallback.
+   // Apply the dates only after the matching ledger has been loaded.
+   const historyResponse=await apiFetch('/api/history');
+   if(accessDenied(historyResponse)){await expiredSession();return;}
    await refresh(true);
    if(endingSession||recovery)return;
+   await loadHistory(historyResponse);
+   if(endingSession)return;
    ready=day!=='';
    // refresh and updateHistory already persist ledger and date changes.
    if(!loaded||priorRevision!==profileRevision)await cacheFeeding();
@@ -335,7 +372,7 @@
    applyProfile(profile);
    updateClock();
    completeDays=[];
-   void cacheFeeding().then(loadHistory).catch(()=>{
+   void cacheFeeding().then(()=>loadHistory()).catch(()=>{
     error='Settings refreshed. Reconnect to verify the offline copy and activity history.';
    });
   }
@@ -586,7 +623,23 @@
  </section>
  {#each reviewPrompts(care) as prompt}<p>{prompt}</p>{/each}
  <JournalSummary {care} {day} {zone} {offline}/>
- <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!visibleDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section>
+ <section>
+  <h2>Nutrition trends</h2>
+  <label>Past log date<input type="date" bind:value={historyDay} onchange={()=>{historyNotice='';}}/></label>
+  {#if historyDay}
+   <p role="status">
+    {#if historyDay>=day}Choose a past day.
+    {:else if !historyAvailable}Sync feeding records before changing completeness.
+    {:else if !selectedCount}No servings recorded for this date.
+    {:else}{selectedCount} {selectedCount===1?'serving':'servings'} · {visibleDays.includes(historyDay)?'Marked complete':'Not marked complete'}{/if}
+   </p>
+  {/if}
+  <button disabled={busy||!historyAvailable||!selectedCount||historyDay>=day||visibleDays.includes(historyDay)} onclick={()=>markDay(true)}>Mark complete</button>
+  <button disabled={busy||!historyAvailable||historyDay>=day||!visibleDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button>
+  {#if historyNotice}<p role="alert">{historyNotice}</p>{/if}
+  <small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>
+  {#each trends as t}<p>{describePeriod(t)}</p>{/each}
+ </section>
  <section><h2>Feeding history</h2>
  <label>Serving date <input type="date" value={servingDate} onchange={e=>{servingDate=e.currentTarget.value;requestedPage=0;}}/></label>
  {#if servingDate}<button onclick={()=>{servingDate='';requestedPage=0;}}>Show all dates</button>{/if}

@@ -27,6 +27,8 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 
 12. [Offline file validation](household-sync.md#tablet-setup-and-offline-restart) now rejects HTTP 200 HTML substitutions for scripts during worker installation and repair, and detects mismatched cached file types. The Chromium regression passed in [run 49917860042](https://github.com/the-d05/Petigree/actions/runs/49917860042) at d6249d0. Byte-level tampering and later eviction are not established by metadata checks. Actual installed-device launch remains open.
 
-13. [Conflict review at session expiry](household-sync.md#expiry-during-a-discard-decision) addresses a potential local discard after the browser locked. Verify the Chromium transaction-abort case on the published revision. On the tablet, repeat with a suspended window and a second tab. Check that a delayed opt-in cannot replace a newer copy. The earlier dd2775f download predates these changes.
+13. [Conflict review at session expiry](household-sync.md#expiry-during-a-discard-decision) addresses a potential local discard after the browser locked. The Chromium transaction-abort case passed in [run 49920461340](https://github.com/the-d05/Petigree/actions/runs/49920461340). On the tablet, repeat with a suspended window and a second tab. Check that a delayed opt-in cannot replace a newer copy. The earlier dd2775f download predates these changes.
+
+14. [Past log review](household-sync.md#review-a-past-log-on-two-devices) and plan continuity now check for changes to household settings and records. Verify the new concurrent-client test in all three browser jobs and repeat on the intended devices. Older browser windows need a refresh before changing completeness. Previously stored plans remain historical. No past decisions are rewritten.
 
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

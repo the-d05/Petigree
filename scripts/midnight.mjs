@@ -1,3 +1,4 @@
+import {checkHistoryReview} from './history-review.mjs';
 import {launchBrowser} from './test-browser.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -67,6 +68,7 @@ try{
  assert.equal(records.earlier.discarded,.5);
  assert.equal(records.earlier.consumed,.5);
  assert.equal(records.grazing.consumed,.25);
+ await checkHistoryReview(page,browser,origin,authorization,records.earlier.servedAt.slice(0,10));
  // Keep upcoming meals in the fixture regardless of the CI worker's clock.
  const future=await get('/api/profile');
  const offset=((6-new Date().getUTCHours()+36)%24)-12;
