@@ -1,3 +1,11 @@
+# Engineering maturity increment: selective offline reconciliation
+
+Replacement application revision, not qualified for staging or household deployment. Previous branch head 56f6c8f passed [hosted validation](https://github.com/the-d05/Petigree/actions/runs/49635363329). The former A05.03 evidence verified successful whole-batch replay, not selective conflict resolution.
+
+The conflict review now classifies each queued entry independently, previews its effects on the latest ledger, requires explicit checkbox selection before local discard, and retains and restages unselected valid work in original queue order. Dependent entries that cannot replay remain blocked; a reset-generation entry cannot be restaged. Lost acknowledgments are recognized by reducer fingerprint validation. A review is rejected if server generation/revision changes or the full IndexedDB queue differs. Apply is transactional for the local queue only; server acknowledgments remain individual, idempotent operations. A request already in flight on another tab can still arrive at the server; discarding a local copy never reverses a committed event.
+
+Strict npm install on Node 24.24.0, application and worker checks (zero errors/warnings), 79 tests in 15 suites, production build, HTTP smoke and synthetic HTTPS regression passed locally. Playwright 1.56.1 locked Chromium headless shell 141 passed browser (including mixed-conflict, stale queue and server preview, cancellation, reload and generation reset), household, midnight and visual scripts (45 synthetic captures). Full npm audit reported zero vulnerabilities. Exact-candidate hosted evidence remains pending. See [open gates](completion-backlog.md). The historical pin below is not authorization to deploy the replacement.
+
 # Qualified software revision, December 15, 2026
 
 Pin `4c60683e5acbf1aa6c6e5877eb54aebbdbe65b96` for [isolated staging](staging.md). [Hosted validation passed](https://github.com/the-d05/Petigree/actions/runs/49634914707). The dependency workflow did not apply to this scripts-only change. RC2 `a902a3acce4e4f8d51acd9d3df2b90890c41e00d` passed [validation](https://github.com/the-d05/Petigree/actions/runs/49633439903) and [dependency review](https://github.com/the-d05/Petigree/actions/runs/49633439852). The following older summaries reflect their original evidence dates.

@@ -1,5 +1,6 @@
 <script lang="ts">
  import FeedingRetention from '#lib/components/FeedingRetention.svelte';
+ import PendingReview from '#lib/components/PendingReview.svelte';
  import Retention from '#lib/components/Retention.svelte';
  import {localMinute as careMinute,nextReminder,dueInstant} from '#lib/domain/care-time';
  let savingCare=$state(false);
@@ -9,7 +10,7 @@
  import {onMount} from 'svelte';
  import FoodSprite from '#lib/components/FoodSprite.svelte';
  import CatSprite from '#lib/components/CatSprite.svelte';
- import {enqueue,pending,deliver,restage,replaceReviewed,discardReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
+ import {enqueue,pending,deliver,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
  import {adjustRing,snapRing} from '#lib/domain/radial';
  import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '#lib/domain/nutrition';
@@ -21,6 +22,7 @@
  let error=$state('');
  let busy=$state(false);
  let queued=$state(0), blocked=$state(false);
+ let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
  let confirmed:Ledger=emptyLedger();
  let profileRevision=0,draftRevision=0;
  import type {Preference} from '#lib/domain/planner';
@@ -132,12 +134,12 @@
   careDue=nextReminder(r.dueAt,r.repeatDays,zone);
  }
  async function flush(){
- if(busy||held||armedPointer!==undefined)return;
+ if(busy||held||armedPointer!==undefined||pendingReview)return;
  busy=true;
  try{if(!navigator.onLine)return;if(!ready||offline){await loadSettings();if(!ready||offline)return;}const requests=await pending();queued=requests.length;blocked=false;
  for(const request of requests){confirmed=await deliver(request);await cacheFeeding();project(await pending());}
  await refresh();await loadHistory();await recordPlan();
- }catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=blocked?'Pending record conflicts with server history. Review before discarding.':'Connection unavailable; pending records retained.';}
+ }catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=blocked?'Pending record conflicts with server history. Review individual entries before retrying or discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
  }
  async function retryReviewed(){
@@ -145,37 +147,33 @@
   busy=true;
   try{
    const response=await fetch('/api/ledger');
-   if(!response.ok)throw Error('Server unavailable. Sign in again if needed.');
-   const latest=await response.json() as Ledger;
-   const requests=await pending();
-   const next=restage(latest,requests,preview);
-   const details=requests.map(r=>r.at+' · '+(r.action?.type??'reverse')+(r.action?.type==='serve'?' '+r.action.meal+' '+foodLabels[r.action.food.category]+' × '+r.action.offered:''));
-   const changed=latest.events.filter(e=>e.revision>(requests[0]?.expected??latest.revision));
-   const changes=changed.flatMap(e=>e.changes.map(c=>{
-    const r=c.after??c.before!;
-    return e.at+' · '+r.meal+' '+foodLabels[r.food.category]+' · '+(c.after?'consumed '+(c.after.consumed??'unknown'):'removed');
-   }));
-   if(!window.confirm(['Retry the following pending entries?',...details,'Server changes since recording:',...changes,'Check for duplicates and corrections before applying.'].join('\n')))return;
-   await replaceReviewed(requests,next);
-   blocked=false;error='';
-  }catch(e){error='Cannot apply pending records: '+String(e);return;}
+   if(response.status===401){await expiredSession();return;}
+   if(!response.ok)throw Error('Server unavailable. Pending records retained.');
+   pendingReview={base:await response.json() as Ledger,entries:await pending()};
+   error='';
+  }catch(e){error=String(e);}
   finally{busy=false;}
-  await flush();
  }
- async function discardConflict(){
-  if(!blocked||busy||!ready)return;
+ async function applyPendingReview(discarded:string[]){
+  const current=pendingReview;
+  if(!current||busy||!navigator.onLine)return;
   busy=true;
   try{
-   const requests=await pending();
-   const details=requests.map(r=>r.at+' · '+(r.action?.type??'reverse')+(r.action?.type==='serve'?' '+r.action.meal+' '+foodLabels[r.action.food.category]+' × '+r.action.offered:''));
-   if(requests.length&&!window.confirm(['Discard '+requests.length+' unsynced entries on this device? This cannot be undone.',...details].join('\n')))return;
-   await discardReviewed(requests);
-   queued=0;ledger=confirmed;blocked=false;error='';
-  }catch(e){error=String(e);return;}
+   const response=await fetch('/api/ledger');
+   if(response.status===401){await expiredSession();return;}
+   if(!response.ok)throw Error('Server unavailable. Pending records retained.');
+   const latest=await response.json() as Ledger;
+   if(latest.generation!==current.base.generation||latest.revision!==current.base.revision)
+    throw Error('Server history changed. Review again.');
+   await replaceReviewed(current.entries,latest,discarded,preview);
+   pendingReview=null;
+   confirmed=latest;blocked=false;error='';
+   project(await pending());
+  }catch(e){pendingReview=null;error=String(e);return;}
   finally{busy=false;}
   await flush();
  }
- async function refreshBlocked(){if(busy||held||armedPointer!==undefined||!navigator.onLine)return;busy=true;try{await refresh();}finally{busy=false;}}
+ async function refreshBlocked(){if(busy||held||armedPointer!==undefined||pendingReview||!navigator.onLine)return;busy=true;try{await refresh();}finally{busy=false;}}
  onMount(()=>{void loadSettings().then(flush);const t=setInterval(()=>{if(ready)updateClock();if(trustedDevice&&snapshotExpiry<=Date.now()){trustedDevice=false;snapshotExpiry=0;void readSnapshot();if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}}if(!busy&&!held){if(blocked)void refreshBlocked();else void flush();}},5000);const reconnect=()=>{offline=true;void flush();};window.addEventListener('online',reconnect);const stream=new EventSource('/api/ledger/stream');stream.onmessage=e=>{try{const {revision}=JSON.parse(e.data);if(revision>confirmed.revision&&!busy&&!held){if(blocked)void refreshBlocked();else void flush();}}catch{ /* polling remains active */ }};return()=>{stream.close();clearInterval(t);clearHold();window.removeEventListener('online',reconnect);};});
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
@@ -260,7 +258,8 @@
  <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  {#if offline}<p role="status">Offline. Feeding changes are pending until server confirmation. Care documents and settings require a connection.</p>{/if}
  {#if error}<p role="alert">{error}</p>{/if}
- {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy} onclick={retryReviewed}>Review and retry pending entries</button><button onclick={discardConflict}>Discard all conflicting and dependent pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
+ {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy||!!pendingReview} onclick={retryReviewed}>Review pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
+ {#if pendingReview}<PendingReview base={pendingReview.base} entries={pendingReview.entries} {preview} {busy} {zone} onApply={applyPendingReview} onCancel={()=>{pendingReview=null;}}/>{/if}
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{(totals.outstanding+priorDry.outstanding).toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount+priorDry.unknownEnergyCount} unknown-energy servings</p>
  {#if carryover.length}<p>Available includes {priorDry.outstanding.toFixed(1)} known kcal of dry food carried over from earlier days.{priorDry.unknownEnergyCount?' Some carryover energy is unknown.':''}</p>{/if}</section>

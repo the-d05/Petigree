@@ -20,9 +20,9 @@ export async function offlineResetDevice(browser,origin,password){
   await tablet.getByText('1 pending record(s).',{exact:false}).waitFor();
   return {async verify(reset){
    await remote.setOffline(false);
-   const discard=tablet.getByRole('button',{name:'Discard all conflicting and dependent pending entries'});
-   await discard.waitFor({timeout:15000});
-   await tablet.getByRole('button',{name:'Review and retry pending entries'}).click();
+   const review=tablet.getByRole('button',{name:'Review pending entries'});
+   await review.waitFor({timeout:15000});
+   await review.click();
    await tablet.getByRole('alert').filter({hasText:'Feeding history was reset'}).waitFor();
    const snapshot=await tablet.evaluate(()=>new Promise((resolve,reject)=>{
     const open=indexedDB.open('petigree-outbox',2);
@@ -34,8 +34,9 @@ export async function offlineResetDevice(browser,origin,password){
    const read=async()=>await (await remote.request.get(origin+'/api/ledger')).json();
    assert.deepEqual((await read()).records,{});
    tablet.once('dialog',dialog=>dialog.accept());
-   await discard.click();
-   await discard.waitFor({state:'detached'});
+   await tablet.getByRole('checkbox',{name:'Discard this pending entry'}).check();
+   await tablet.getByRole('button',{name:'Apply reviewed entries'}).click();
+   await review.waitFor({state:'detached'});
    assert.equal((await read()).revision,reset.revision);
    assert.deepEqual((await read()).events,[]);
    await tablet.reload();

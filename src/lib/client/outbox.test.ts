@@ -51,3 +51,46 @@ it('cannot rebase pre-erasure requests onto a new generation even with matching 
  const snapshot={ledger:fresh,profile:{},completeDays:[],expires:Date.now()+10000};
  expect(mayRefresh(snapshot,{...snapshot,ledger:{...fresh,generation:'old',revision:50}},false)).toBe(false);
 });
+
+import {reviewPending,sameReviewed,type Pending} from './outbox';
+it('isolates a failed entry and its dependent correction from unrelated work',()=>{
+ const action={type:'serve' as const,id:'remote',petId:'default',meal:'bonus' as const,food:{id:'v',category:'lickable' as const,adequacy:'unknown' as const,kcalPerServing:null,verified:false},offered:1};
+ const newer='2026-01-01T00:00:02Z';
+ const server=execute(emptyLedger(),action,'remote-event',newer,0);
+ const entries:Pending[]=[
+  {eventId:'old-offer',at:request.at,expected:0,action:{...action,id:'old'}},
+  {eventId:'dependent',at:request.at,expected:1,action:{type:'observe',id:'old',consumed:0.5}},
+  {eventId:'independent',at:request.at,expected:2,action:{...action,id:'treat',food:{...action.food,category:'chase'},offered:3}}
+ ];
+ const preview=(base:typeof server,r:Pending)=>execute(base,r.action!,r.eventId,r.at,r.expected);
+ const first=reviewPending(server,entries,[],preview);
+ expect(first.rows.map(r=>r.status)).toEqual(['conflict','conflict','retry']);
+ expect(first.unresolved).toBe(true);
+ expect(reviewPending(server,entries,['old-offer'],preview).unresolved).toBe(true);
+ const final=reviewPending(server,entries,['old-offer','dependent'],preview);
+ expect(final.rows.map(r=>r.status)).toEqual(['discard','discard','retry']);
+ expect(final.unresolved).toBe(false);
+ expect(final.next).toEqual([{...entries[2],expected:server.revision}]);
+ expect(final.next.reduce(preview,server).records.remote).toEqual(server.records.remote);
+ expect(final.next.reduce(preview,server).records.treat.consumed).toBe(3);
+ expect(entries.map(r=>r.expected)).toEqual([0,1,2]);
+});
+it('recognizes a lost acknowledgment without incrementing the next expected revision',()=>{
+ const action={type:'serve' as const,id:'a',petId:'default',meal:'breakfast' as const,food:{id:'v',category:'pate' as const,adequacy:'unknown' as const,kcalPerServing:null,verified:false},offered:1};
+ const base=execute(emptyLedger(),action,'sent',request.at,0);
+ const entries:Pending[]=[{eventId:'sent',at:request.at,expected:0,action},{eventId:'next',at:request.at,expected:1,action:{type:'observe',id:'a',consumed:0.5}}];
+ const preview=(state:typeof base,r:Pending)=>execute(state,r.action!,r.eventId,r.at,r.expected);
+ const review=reviewPending(base,entries,[],preview);
+ expect(review.rows.map(r=>r.status)).toEqual(['acknowledged','retry']);
+ expect(review.next).toEqual([entries[1]]);
+ expect(review.unresolved).toBe(false);
+ expect(reviewPending(base,[{...entries[0],action:{...action,offered:2}}],[],preview).unresolved).toBe(true);
+});
+it('detects queue additions, removals and changed same-ID payloads before a review write',()=>{
+ const second={...request,eventId:'b'};
+ expect(sameReviewed([second,request],[request,second])).toBe(true);
+ expect(sameReviewed([request],[request,second])).toBe(false);
+ expect(sameReviewed([request,second],[request])).toBe(false);
+ expect(sameReviewed([{...request,reverse:'different'},second],[request,second])).toBe(false);
+ expect(sameReviewed([{...request,expected:2},second],[request,second])).toBe(false);
+});

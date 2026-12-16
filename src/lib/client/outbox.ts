@@ -1,4 +1,4 @@
-import type {Action,Ledger} from '../domain/feeding';
+import type {Action,Ledger,Change} from '../domain/feeding';
 export interface Pending {generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}
 function openDb():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{
@@ -47,12 +47,6 @@ export function sameQueue(keys:IDBValidKey[],reviewed:Pending[]){
  const expected=new Set(reviewed.map(entry=>entry.eventId));
  return keys.length===expected.size&&keys.every(key=>typeof key==='string'&&expected.has(key));
 }
-export function discardReviewed(reviewed:Pending[]){
- return guarded('requests',s=>s.getAllKeys(),(store,keys)=>{
-  if(!sameQueue(keys as IDBValidKey[],reviewed))throw Error('Pending records changed. Review again.');
-  for(const entry of reviewed)store.delete(entry.eventId);
- });
-}
 export function readSnapshot<P>(){
  return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{
   const value=current as OfflineSnapshot<P>|undefined;
@@ -71,21 +65,58 @@ export function saveSnapshot<P>(value:OfflineSnapshot<P>,enable=false){
 }
 export async function clearSnapshot(){await transact('readwrite',s=>s.delete('feeding'),'snapshot');}
 
-// Stage every entry against the latest server state before replacing any queue item.
-export function restage(base:Ledger,entries:Pending[],preview:(state:Ledger,entry:Pending)=>Ledger){
- if(entries.some(entry=>entry.generation!==base.generation))throw new SyncConflict('Feeding history was reset. Discard entries from the previous history.');
- let state=base;
- return entries.map(entry=>{
-  const next={...entry,expected:state.revision};
-  state=preview(state,next);
-  return next;
- });
+// Evaluate in capture order. A failed or explicitly discarded entry does not
+// prevent independent later entries from being inspected. No storage is changed.
+export interface ReviewRow {
+ request:Pending;
+ status:'retry'|'conflict'|'discard'|'acknowledged';
+ reason?:string;
+ changes:readonly Change[];
 }
-export function replaceReviewed(reviewed:Pending[],next:Pending[]){
+export function reviewPending(base:Ledger,entries:Pending[],discarded:readonly string[],preview:(state:Ledger,entry:Pending)=>Ledger){
+ let state=base;
+ const rows:ReviewRow[]=[],next:Pending[]=[];
+ for(const request of entries){
+  if(discarded.includes(request.eventId)){
+   rows.push({request,status:'discard',changes:[]});continue;
+  }
+  try{
+   if(request.generation!==base.generation)throw new SyncConflict('Feeding history was reset. This entry cannot be replayed.');
+   const staged={...request,expected:state.revision};
+   const result=preview(state,staged);
+   if(result===state){
+    rows.push({request,status:'acknowledged',changes:[]});
+   }else{
+    rows.push({request,status:'retry',changes:result.events.at(-1)!.changes});
+    next.push(staged);
+   }
+   state=result;
+  }catch(e){
+   rows.push({request,status:'conflict',reason:e instanceof Error?e.message:String(e),changes:[]});
+  }
+ }
+ return {rows,next,unresolved:rows.some(row=>row.status==='conflict')};
+}
+export function restage(base:Ledger,entries:Pending[],preview:(state:Ledger,entry:Pending)=>Ledger){
+ const review=reviewPending(base,entries,[],preview);
+ if(review.unresolved)throw new SyncConflict(review.rows.find(row=>row.status==='conflict')!.reason);
+ return review.next;
+}
+// Compare full payloads, not merely keys or revisions, before removing or
+// rebasing anything. A second tab may have delivered/added/reviewed an entry.
+export function sameReviewed(actual:Pending[],reviewed:Pending[]){
+ const byId=new Map(reviewed.map(row=>[row.eventId,JSON.stringify(row)]));
+ return actual.length===reviewed.length&&byId.size===reviewed.length&&
+  actual.every(row=>byId.get(row.eventId)===JSON.stringify(row));
+}
+export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonly string[],preview:(state:Ledger,entry:Pending)=>Ledger){
+ const review=reviewPending(base,reviewed,discarded,preview);
+ if(review.unresolved)throw new SyncConflict('Resolve each remaining conflict before applying the review.');
  return guarded('requests',s=>s.getAll(),(store,rows)=>{
-  const actual=rows as Pending[];
-  if(!sameQueue(actual.map(r=>r.eventId),reviewed)||actual.some(r=>(r.expected!==reviewed.find(i=>i.eventId===r.eventId)?.expected||r.generation!==reviewed.find(i=>i.eventId===r.eventId)?.generation)))
-   throw Error('Pending records changed. Review again.');
-  for(const request of next)store.put(request);
+  if(!sameReviewed(rows as Pending[],reviewed))throw Error('Pending records changed. Review again.');
+  for(const row of review.rows){
+   if(row.status==='discard'||row.status==='acknowledged')store.delete(row.request.eventId);
+  }
+  for(const request of review.next)store.put(request);
  });
 }

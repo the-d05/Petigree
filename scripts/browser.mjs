@@ -1,3 +1,4 @@
+import {testSelectiveConflict} from './selective-conflict-browser.mjs';
 import {testReconnect} from './reconnect-browser.mjs';
 import {testRetention} from './retention-browser.mjs';
 import {offlineResetDevice} from './feeding-reset-browser.mjs';
@@ -220,6 +221,7 @@ try{
  assert.deepEqual((await waitForRevision(extra.revision)).records,beforeExtra.records);
  await testRetention(page);
  await testReconnect(page);
+ await testSelectiveConflict(browser,origin,password);
  const offlineTablet=await offlineResetDevice(browser,origin,password);
  try{
  await page.getByRole('button',{name:'Settings',exact:true}).click();
