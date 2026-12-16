@@ -173,6 +173,8 @@ try{
   await touch('touchMove',{x:b.x+b.width/2,y:b.y+b.height/2+70});
   await touch('touchEnd');
   await button.getByText('50% observed').waitFor({timeout:3000});
+  // The optimistic label can precede durable acknowledgment. Wait for synchronization.
+  await tablet.getByText('Synchronized',{exact:true}).waitFor({timeout:10000});
   const dragged=await (await other.request.get(origin+'/api/ledger')).json();
   assert.equal(dragged.revision,after.revision+1);
   await page.locator("section").filter({has:page.getByRole("heading",{name:"Fourth Meal",exact:true})}).getByText("50% observed").waitFor({timeout:10000});
