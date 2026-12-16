@@ -1,3 +1,4 @@
+import {checkSessionDeadline} from './session-deadline.mjs';
 import {checkTabSignOut} from './tab-session.mjs';
 import {interruptAcknowledgment} from './interrupted-ack.mjs';
 import {testSelectiveConflict} from './selective-conflict-browser.mjs';
@@ -266,6 +267,7 @@ try{
  await breakfast.getByRole('button',{name:'Paté serve',exact:true}).click();
  const newState=await waitForRevision(reset.revision);assert.equal(newState.generation,reset.generation);
  await checkTabSignOut(page,origin);
+ await checkSessionDeadline(browser,origin,password);
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{

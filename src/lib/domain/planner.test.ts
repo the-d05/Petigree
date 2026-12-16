@@ -67,3 +67,53 @@ it('does not offset assumed intake against the next day',()=>{
  const history=Array.from({length:7},(_,i)=>({day:'2026-01-0'+(i+1),kcal:350,supplemental:180,completeLog:true,reliable:false}));
  expect(plan({...input,history})).toEqual(plan({...input,history:[]}));
 });
+
+describe('planning boundaries and review-only projections',()=>{
+ const day='2026-01-08';
+ const input={foods,day,history:[],treatLimit:2,target:{min:138,max:138}};
+ it.each([[32.1,138.3],[32.2,138.6]])('accepts an exact decimal boundary with %s kcal per wet serving',(energy,limit)=>{
+  const decimalFoods={...foods,pate:{...foods.pate,kcalPerServing:energy}};
+  const target={min:limit,max:limit};
+  const result=plan({...input,foods:decimalFoods,target});
+  expect(result).toMatchObject({feasible:true,kcal:limit});
+  expect(result.items.filter(item=>item.category==='chase')).toHaveLength(2);
+  // A real difference smaller than the display increment still matters.
+  const below=plan({...input,foods:decimalFoods,target:{min:limit+.001,max:limit+.001}});
+  expect(below.feasible).toBe(false);
+  expect(below.reasons.join(' ')).toContain('below the configured minimum');
+  const above=plan({...input,foods:decimalFoods,target:{min:limit-.001,max:limit-.001}});
+  expect(above.feasible).toBe(false);
+  expect(above.reasons.join(' ')).toContain('exceeds the configured maximum');
+ });
+ it('reports a supplemental conflict even when projected energy is within range',()=>{
+  const rich={...foods,chase:{...foods.chase,kcalPerServing:10}};
+  const p=plan({...input,foods:rich,target:{min:156,max:156}});
+  expect(p).toMatchObject({feasible:false,kcal:156});
+  expect(p.reasons.join(' ')).toContain('Supplemental energy exceeds');
+  expect(p.reasons.join(' ')).not.toContain('configured maximum');
+ });
+ it('never reports a fraction when no energy is projected',()=>{
+  expect(plan({...input,elapsedMeals:['breakfast','lunch','dinner','fourth']})).toMatchObject({
+   kcal:0,supplementalFraction:null,feasible:false,items:[]
+  });
+ });
+ it('suppresses non-finite projections before serialization',()=>{
+  const huge={...foods,pate:{...foods.pate,kcalPerServing:Number.MAX_VALUE}};
+  expect(plan({...input,foods:huge})).toMatchObject({items:[],kcal:null,supplementalFraction:null,feasible:false});
+ });
+ it('uses only seven distinct reliable dates for composition ranking and preserves play sessions',()=>{
+  const history=Array.from({length:7},(_,i)=>({day:'2026-01-0'+(i+1),completeLog:true,reliable:true,kcal:100,supplemental:20}));
+  const current={...input,treatLimit:10,target:{min:138,max:146}};
+  const baseline=plan(current);
+  const high=plan({...current,history});
+  const sessions=(result:typeof high)=>result.items.filter(i=>i.category==='chase').map(i=>i.quantity);
+  expect(sessions(baseline)).toEqual([5,5]);
+  expect(sessions(high)).toEqual([1,1]);
+  expect(high.feasible).toBe(true);
+  expect(plan({...current,history:[...history,history[0]]})).toEqual(baseline);
+  const boundary=plan({...current,history:history.map(h=>({...h,kcal:31,supplemental:3.1}))});
+  expect(sessions(boundary)).toEqual(sessions(baseline));
+  expect(boundary.reasons.join(' ')).not.toContain('recent supplemental intake exceeds');
+  expect(plan({...current,history:[...history.slice(0,6),{...history[6],reliable:false}]})).toEqual(baseline);
+ });
+});

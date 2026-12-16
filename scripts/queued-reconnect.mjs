@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-async function localState(page){
+export async function localState(page){
  return page.evaluate(()=>new Promise((resolve,reject)=>{
   const open=indexedDB.open('petigree-outbox',2);
   open.onerror=()=>reject(open.error);
@@ -12,7 +12,7 @@ async function localState(page){
    tx.oncomplete=()=>{
     db.close();
     const ids=requests.result.sort((a,b)=>a.expected-b.expected).map(row=>row.eventId);
-    resolve({ids,revision:snapshot.result?.ledger.revision});
+    resolve({ids,revision:snapshot.result?.ledger.revision,expires:snapshot.result?.expires});
    };
   };
  }));
@@ -53,5 +53,5 @@ export async function checkQueuedReconnect(page,origin){
  const after=await ledger();
  assert.equal(after.revision,before.revision+2);
  assert.deepEqual(after.events.slice(-2).map(event=>event.id),saved.ids);
- assert.deepEqual(await localState(page),{ids:[],revision:after.revision});
+ assert.deepEqual(await localState(page),{ids:[],revision:after.revision,expires:saved.expires});
 }

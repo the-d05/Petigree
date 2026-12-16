@@ -10,7 +10,7 @@
  import CareTab from '#lib/components/CareTab.svelte';
  import {CareJournal} from '../lib/client/care-journal.svelte.js';
  import {reviewPrompts} from '#lib/domain/observation';
- import {defaultWindows,scheduledMeals,elapsedAt,type MealWindows} from '#lib/domain/meal-windows';
+ import {defaultWindows,elapsedAt,type MealWindows} from '#lib/domain/meal-windows';
  import {diary} from '#lib/domain/diary';
  import JournalSummary from '#lib/components/JournalSummary.svelte';
  import {servingHistory,historyPage} from '#lib/domain/journal';
@@ -21,13 +21,15 @@
  import {watchConnection} from '#lib/client/connection';
  import {deviceEvents,changeTrust} from '#lib/client/device-events';
  let device:ReturnType<typeof deviceEvents>|undefined;
- let endingSession=false;
+ import {sessionWindow} from '#lib/client/session-window';
+ let endingSession=$state(false);
+ const access=sessionWindow(lockExpiredView,expiredSession);
  import FoodSprite from '#lib/components/FoodSprite.svelte';
  import CatSprite from '#lib/components/CatSprite.svelte';
- import {enqueue,pending,HistoryDiverged,checkHistory,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
+ import {enqueue,pending,HistoryDiverged,checkHistory,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,retireSnapshot,type Pending} from '#lib/client/outbox';
  import {adjustRing,snapRing} from '#lib/domain/radial';
  import {feedingSequence,emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
- import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '#lib/domain/nutrition';
+ import {allowedCategories,summarize,type Category,type Meal} from '#lib/domain/nutrition';
  import {dryCarryover,dailyHistory,historyTrends,describePeriod} from '#lib/domain/history';
  import {plan} from '#lib/domain/planner';
  import {localDay} from '#lib/domain/calendar';
@@ -41,9 +43,9 @@
  let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
  let confirmed=$state.raw<Ledger>(emptyLedger());
  import {matchesPlan,type RecordedPlan} from '#lib/domain/plan-context';
- let profileRevision=$state(0),draftRevision=$state(0);
+ let profileRevision=$state(0);
  import type {Preference} from '#lib/domain/planner';
- let preference=$state<Preference>({}),draftPreference=$state<Preference>({});
+ let preference=$state<Preference>({});
  type OfflineProfile={preference?:Preference;revision?:number;foods:Record<Category,Product>;zone:string;name:string;target:{min:number;max:number;source?:string}|null;treatLimit:number;mealWindows?:MealWindows};
  let trustedDevice=$state(false),offline=$state(false),snapshotExpiry=0;
  async function cacheFeeding(enable=false){if(!trustedDevice||!snapshotExpiry||snapshotExpiry<=Date.now())return;await saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:confirmed,completeDays:[...completeDays],expires:snapshotExpiry},enable);}
@@ -61,7 +63,8 @@
     if(endingSession||!navigator.onLine)return;
     await refresh();
     if(offline||!ready||blocked||endingSession)return;
-    trustedDevice=true;snapshotExpiry=Date.now()+12*60*60*1000;
+    if(!access.check()||!access.expires)return;
+    trustedDevice=true;snapshotExpiry=access.expires;
     await cacheFeeding(true);
    });
   }catch(e){trustedDevice=false;snapshotExpiry=0;error=String(e);}
@@ -103,16 +106,26 @@
   }
   catch{ledger=confirmed;blocked=true;throw new SyncConflict();}
  }
+ function lockView(){
+  access.close();
+  endingSession=true;ready=false;held=null;pendingReview=null;clearHold();
+ }
+ function lockExpiredView(){
+  // Never delete a replacement snapshot or unsent feeding requests.
+  lockView();
+  if(snapshotExpiry)void retireSnapshot(snapshotExpiry).catch(()=>{});
+ }
  function leaveSession(notify:boolean){
   if(endingSession)return;
-  endingSession=true;ready=false;held=null;pendingReview=null;clearHold();
+  lockView();
   if(notify)device?.notify('signed-out');
   location.replace('/login');
  }
  async function expiredSession(){
   if(endingSession)return;
-  ready=false;
-  try{await clearSnapshot();}finally{leaveSession(true);}
+  lockView();
+  device?.notify('signed-out');
+  try{await clearSnapshot();}finally{location.replace('/login');}
  }
  let previousAngle:number|null=null, ringPosition=0;
  let day=$state('');
@@ -137,26 +150,21 @@
  let zone=$state('America/New_York');
  let visibleDays=$derived(unaffectedDays(completeDays,confirmed,ledger,zone));
  let petName=$state('My pet');
- let minEnergy=$state<number|undefined>(undefined),maxEnergy=$state<number|undefined>(undefined),treatLimit=$state(30);
  let savedTarget=$state<{min:number;max:number;source?:string}|null>(null);
- let targetSource=$state('');
  let savedLimit=$state(30);
- let draftName=$state(''),draftZone=$state('');
- let draftFoods=$state<Record<Category,Product>|null>(null);
  let treatCount=$state(1);
  let treatMeal=$state<Meal|null>(null);
  let dryMeal=$state<Meal|null>(null);
  function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
- import ProductDetails from '#lib/components/ProductDetails.svelte';
- import type {LabelDetails} from '#lib/domain/calibration';
- type Product=FoodVersion & LabelDetails & {name:string;source:string;servingUnit:string};
+ import SettingsEditor from '#lib/components/SettingsEditor.svelte';
+ import {SettingsEditor as ProfileEditor, type Product, type SettingsProfile} from '../lib/client/settings-editor.svelte.js';
  const requestPrivate=privateRequest(expiredSession);
  const careJournal=new CareJournal(requestPrivate,message=>{error=message;});
  let care=$derived(careJournal.records);
  const meals:Meal[]=['breakfast','lunch','dinner','fourth','bonus'];
  const names:Record<Meal,string>={breakfast:'Breakfast',lunch:'Lunch',dinner:'Dinner',fourth:'Fourth Meal',bonus:'Bonus'};
  const categories:Category[]=['pate','dry','chase','lickable'];
- let mealWindows=$state<MealWindows>(JSON.parse(JSON.stringify(defaultWindows))),draftWindows=$state<MealWindows>(JSON.parse(JSON.stringify(defaultWindows)));
+ let mealWindows=$state<MealWindows>(JSON.parse(JSON.stringify(defaultWindows)));
  let localMinute=$state(0);
  function updateClock(){const now=new Date();day=localDay(now.toISOString(),zone);const parts=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);localMinute=Number(parts.find(p=>p.type==='hour')?.value)*60+Number(parts.find(p=>p.type==='minute')?.value);}
  let elapsedMeals=$derived(elapsedAt(localMinute,mealWindows));
@@ -259,11 +267,14 @@
     if(!ready&&confirmed.revision===0)confirmed=cached.ledger;
    }
    const loaded=ready,priorRevision=profileRevision;
-   const epoch=careJournal.beginRefresh();
+   const epoch=careJournal.beginRefresh(),requestedAt=Date.now();
    const [profileResponse,careResponse]=await loadHousehold();
    if(endingSession)return;
    if(!profileResponse.ok||!careResponse.ok)throw Error('Unable to load settings');
-   applyProfile(await profileResponse.json());
+   if(!access.observe(profileResponse,requestedAt))return;
+   const received:OfflineProfile=await profileResponse.json();
+   if(endingSession)return;
+   if(!ready||(received.revision??0)>=profileRevision)applyProfile(received);
    await careJournal.apply(careResponse,epoch);
    await loadHistory();
    if(endingSession)return;
@@ -278,15 +289,29 @@
    if(endingSession||recovery)return;
    const cached=await readSnapshot<OfflineProfile>();
    if(!cached){error=String(e);return;}
+   if(!access.limit(cached.expires))return;
    trustedDevice=true;snapshotExpiry=cached.expires;offline=true;
    applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;
    try{project(await pending());}catch{blocked=true;ledger=confirmed;}
    ready=true;updateClock();
   }
  }
- function resetDraft(){draftPreference={...preference};draftRevision=profileRevision;draftName=petName;draftZone=zone;draftWindows=JSON.parse(JSON.stringify(mealWindows));draftFoods=JSON.parse(JSON.stringify(foods));targetSource=savedTarget?.source??'';minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}
- function openTab(name:string){if(name==='Settings'&&tab!=='Settings')resetDraft();tab=name;}
- async function saveSettings(){try{const res=await requestPrivate('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:draftRevision,preference:draftPreference,name:draftName,zone:draftZone,foods:draftFoods,mealWindows:draftWindows,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy,source:targetSource}:null,treatLimit})});if(res.status===409){await recordPlan();if(draftRevision===profileRevision)error='Settings changed. Reconnect before saving.';return;}if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
+ const settings=new ProfileEditor(requestPrivate,(profile,saved)=>{
+  if(endingSession)return;
+  if(profile.revision>profileRevision){
+   applyProfile(profile);
+   updateClock();
+   completeDays=[];
+   void cacheFeeding().then(loadHistory).catch(()=>{
+    error='Settings refreshed. Reconnect to verify the offline copy and activity history.';
+   });
+  }
+  if(saved&&tab==='Settings')tab='Feeding';
+ });
+ const activeSettings=$derived<SettingsProfile>({
+  name:petName,zone,revision:profileRevision,preference,foods,mealWindows,target:savedTarget,treatLimit:savedLimit
+ });
+ function openTab(name:string){tab=name;}
  async function deliveryFailure(e:unknown){
   if(e instanceof SessionExpired){await expiredSession();return;}
   if(e instanceof HistoryDiverged){requireRecovery(e);return;}
@@ -374,7 +399,7 @@
   const sync=()=>{if(blocked)void refreshBlocked();else void flush();};
   const stop=watchConnection({
    tick(){
-    if(endingSession)return;
+    if(!access.check()||endingSession)return;
     if(ready)updateClock();
     if(trustedDevice&&snapshotExpiry<=Date.now()){
      trustedDevice=false;snapshotExpiry=0;void readSnapshot();
@@ -383,16 +408,17 @@
     sync();
    },
    disconnected(){offline=true;reconnecting=false;},
-   reconnected(){offline=true;sync();},
+   reconnected(){offline=true;void access.verify();sync();},
+   verify(){void access.verify();},
    revision(value){if(value>confirmed.revision)sync();}
   });
   return ()=>{
-   stop();clearHold();
+   access.close();stop();clearHold();
    device?.close();device=undefined;
   };
  });
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
-  if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
+  if(!access.check()||!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
   try{
    const next=preview(ledger,request);
@@ -464,6 +490,13 @@
   heldCount=r.consumed??r.offered;held=r;fraction=initialEighths(r);selected=false;}
 </script>
 <svelte:head><title>Petigree</title></svelte:head>
+{#if endingSession}
+ <main>
+  <h1>Petigree</h1>
+  <p role="alert">Session ended. Reconnect and sign in to resume. Pending feeding records stay on this device.</p>
+  <button onclick={()=>location.replace('/')}>Reconnect</button>
+ </main>
+{:else}
 <main onfocusin={revealFocus}>
  <p id="adjustment-keyboard-help" class="sr-only">Use Shift+F10 or the Journal to adjust consumption without holding.</p>
  <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
@@ -482,7 +515,7 @@
  <section><h2>{names[meal]}</h2>{#if meal!=='bonus'}<small>{mealWindows[meal].start} to {mealWindows[meal].end}</small>{/if}<div class="foods">
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
- {@const suggested=recommendation?.items.find(i=>i.meal===meal&&i.category===category)}
+ {@const suggested=recommendation?.feasible&&recommendation.items.find(i=>i.meal===meal&&i.category===category)}
  <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} onkeydown={e=>{if(r&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();keyboardAdjust(r);}}} aria-keyshortcuts={r?'Shift+F10':undefined} aria-describedby={r?'adjustment-keyboard-help':undefined} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span>{#if category==='dry'}<small>{foods.dry.servingUnit}</small>{/if}<small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
@@ -525,20 +558,9 @@
  {r.finalizedAt?'Finalized · Hold to correct or activate for options · ':''}{new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{:else}<p>No servings recorded for this selection.</p>{/each}</section>
  {:else if tab==='Care'}
  <CareTab journal={careJournal} {zone}/>
- {:else if draftFoods}<section><h2>Settings</h2>
- {#if draftRevision!==profileRevision}
-  <p role="status">Household settings changed on another device. Your draft is still here. Review your edits before loading the latest settings.</p>
-  <button onclick={resetDraft}>Discard draft and load latest settings</button>
- {/if}
- <form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><details class="settings-block"><summary>Meal windows</summary><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset></details><details class="settings-block"><summary>Nutrition and planning</summary><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label></fieldset><fieldset><legend>Planning preferences</legend>
- <small>Optional. These choices do not change the reference range. Clear preferred energy when disabling planning.</small>
- <label>Preferred daily kcal<input type="number" step="any" min={minEnergy??1} max={maxEnergy} bind:value={draftPreference.kcal}/></label>
- <label>Preferred food for moisture at equal energy<select bind:value={draftPreference.moistureChoice}><option value={undefined}>No preference</option><option value="pate">Paté</option><option value="lickable">Licky</option></select></label>
- <small>Based on your label review. This does not estimate water intake.</small>
- <label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset></details>
- {#each categories as category}
- <details class="settings-block"><summary>{foodLabels[category]} · {draftFoods[category].verified?'Verified':'Review label'}</summary>
- <fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset></details>{/each}<button disabled={draftRevision!==profileRevision} type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={signOut}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button disabled={busy} onclick={()=>void changeTrust(disableOffline)}>Remove local feeding copy</button>{:else}<button disabled={busy||offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
+ {:else if tab==='Settings'}<section><h2>Settings</h2>
+ {#if ready}<SettingsEditor editor={settings} profile={activeSettings} {names} {categories}/>{/if}
+ <p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={signOut}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication until this session ends, at most 12 hours from sign-in. Care documents and credentials are not stored.</small>{#if trustedDevice}<button disabled={busy} onclick={()=>void changeTrust(disableOffline)}>Remove local feeding copy</button>{:else}<button disabled={busy||offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
  <FeedingRetention {requestPrivate} unavailable={offline||!ready||queued>0||blocked} afterDelete={async()=>{await disableOffline();savedPlan=null;completeDays=[];await refresh();await loadHistory();}}/>
  <Retention {requestPrivate} {zone} afterDelete={()=>{careJournal.resetAfterRetention();void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
@@ -552,14 +574,12 @@
  <p id="portion-keyboard-help">Select the observed portion, then activate Record observed portion. Close or Escape cancels.</p><label>Accessible portion adjustment<input type="range" min="0" max={maxEighths(held)} step="1" bind:value={fraction} aria-valuetext={fraction+' of 8 eighths, '+(fraction*12.5)+' percent'} aria-describedby="portion-keyboard-help" /></label><button disabled={busy||blocked||!ready||fraction>maxEighths(held)} onclick={commitPortion}>Record observed portion</button>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt||(held.food.category!=='chase'&&(held.unresolved>0||held.confidence==='assumed'))}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
  </div></div>
 {/if}
+{/if}
 <style>
- .settings-block{border:1px solid #667d89;border-radius:8px;background:#24313f;padding:0 10px}
  .history-pages{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0;flex-wrap:wrap}
- .settings-block>summary{padding:14px 0;cursor:pointer;color:#ffda9a;font-weight:600}
- .settings-block[open]{padding-bottom:10px}
 
  :global(body){margin:0;background:#202934;color:#e8d8bb;font-family:system-ui,sans-serif}main{max-width:720px;margin:auto;padding:16px 16px 90px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:1.8rem}h2{font-size:1.1rem;margin:0 0 10px}section{background:#2d3945;border-radius:12px;margin:10px 0;padding:14px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.summary p{grid-column:1/-1;margin:0}strong,small{display:block}strong{font-size:1.6rem}.foods{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;color:inherit;background:#384755;border:1px solid #526370;border-radius:10px;padding:12px;min-height:48px;cursor:pointer}.food{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:pan-y;user-select:none}.sprite{font-size:2.4rem;color:#c7aa80}.ghost .sprite{opacity:.3}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;background:#202934;padding:12px}nav button.active{background:#536b60}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0008;pointer-events:auto}.dial{background:#283643;border-radius:24px;padding:16px;width:220px;pointer-events:auto}.dial svg{width:100%}.dial input{width:100%}
-form{display:grid;gap:12px}label{display:grid;gap:4px}input,select{font:inherit;padding:8px;border-radius:6px;border:1px solid #71818d;background:#202934;color:inherit}fieldset{display:grid;gap:8px;border:1px solid #71818d;border-radius:8px}a{color:#b4d4eb}
+label{display:grid;gap:4px}input{font:inherit;padding:8px;border-radius:6px;border:1px solid #71818d;background:#202934;color:inherit}a{color:#b4d4eb}
 
  :global(html){scroll-padding-bottom:100px;color-scheme:dark}
  :global(body){background:#17222e;color:#f4e8d5;line-height:1.45;overflow-wrap:anywhere}
@@ -568,7 +588,7 @@ form{display:grid;gap:12px}label{display:grid;gap:4px}input,select{font:inherit;
  .sync{color:#a5d9c5;font-size:.9rem}
  .sync.attention{color:#ffe194}
  header span{margin-left:auto;font:14px monospace;flex:none;color:#adccce}
- h1,h2,legend,.summary strong{font-family:ui-monospace,monospace;color:#ffd597}
+ h1,h2,.summary strong{font-family:ui-monospace,monospace;color:#ffd597}
  h1{margin:0;line-height:1.15;letter-spacing:.03em}
  h1 small{font:500 16px system-ui;letter-spacing:normal;color:#cae6dc}
  h2{letter-spacing:.015em}

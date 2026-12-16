@@ -10,3 +10,7 @@ describe('nutrition uncertainty',()=>{
  it('weights supplemental calories by energy',()=>{expect(rollingTrend([{day:'2026-01-01',completeLog:true,reliable:true,kcal:100,supplemental:20},{day:'2026-01-02',completeLog:true,reliable:true,kcal:200,supplemental:10}],2)?.supplementalFraction).toBe(.1);});
  it('excludes incomplete history',()=>{expect(rollingTrend([{day:'2026-01-01',completeLog:false,reliable:true,kcal:100,supplemental:20}],1)).toBeNull();});
 });
+it('withholds weighted trends when finite daily energies overflow their sum',()=>{
+ const days=['2026-01-01','2026-01-02'].map(day=>({day,kcal:Number.MAX_VALUE,supplemental:1,reliable:true,completeLog:true}));
+ expect(rollingTrend(days,2)).toBeNull();
+});

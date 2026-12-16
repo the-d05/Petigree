@@ -174,8 +174,57 @@ try{
  assert.equal(await name.inputValue(),'Second tablet');
  assert.equal(await page.getByLabel('Timezone').inputValue(),'UTC');
  assert(await button('Save settings').isEnabled());
- await button('Feeding').click();
- await page.getByText(/Recorded plan:/).waitFor();
+ // Partial reference edits must never silently turn numerical planning off.
+ const saveSettings=button('Save settings');
+ await page.locator('summary').filter({hasText:'Nutrition and planning'}).click();
+ const minimum=page.getByLabel('Minimum kcal',{exact:true});
+ await minimum.fill('180');
+ await saveSettings.click();
+ await page.getByRole('alert').filter({hasText:'Enter both energy limits'}).waitFor();
+ await page.getByLabel('Maximum kcal',{exact:true}).fill('220');
+ const preferred=page.getByLabel('Preferred daily kcal',{exact:true});
+ await preferred.fill('200');
+ await preferred.fill('');
+ await minimum.fill('');
+ await page.getByLabel('Maximum kcal',{exact:true}).fill('');
+ const beforeRetry=(await archive()).profile;
+ await name.fill('Retry tablet');
+ const profileUrl=origin+'/api/profile';
+ let writes=0,release;
+ const delayed=new Promise(resolve=>{release=resolve;});
+ const intercept=async route=>{
+  if(route.request().method()!=='PUT')return route.continue();
+  writes++;
+  if(writes===1)return route.abort('failed');
+  await delayed;
+  await route.continue();
+ };
+ await page.route(profileUrl,intercept);
+ try{
+  await saveSettings.click();
+  await page.getByRole('alert').filter({hasText:'Could not confirm the settings change'}).waitFor();
+  assert.deepEqual((await archive()).profile,beforeRetry);
+  await button('Feeding').click();
+  await button('Settings').click();
+  assert.equal(await name.inputValue(),'Retry tablet');
+  const submitting=page.waitForRequest(r=>r.url()===profileUrl&&r.method()==='PUT');
+  await saveSettings.click();
+  await submitting;
+  assert(await saveSettings.isDisabled());
+  assert(await name.isDisabled());
+  // Also guard a second submit dispatched independently of the button.
+  await saveSettings.evaluate(el=>el.form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  release();
+  await breakfast.waitFor();
+  const afterRetry=(await archive()).profile;
+  assert.equal(afterRetry.revision,beforeRetry.revision+1);
+  assert.equal(afterRetry.name,'Retry tablet');
+  assert.equal(writes,2);
+ }finally{
+  release();
+  await page.unroute(profileUrl,intercept);
+ }
+ await page.getByText(/Recorded plan:/).waitFor({timeout:12000});
  await button('Care').click();
  await page.getByText('Updated appetite',{exact:true}).waitFor({timeout:12000});
  assert.equal(await title.inputValue(),'Unsaved care draft');

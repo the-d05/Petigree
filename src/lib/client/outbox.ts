@@ -1,3 +1,4 @@
+import {validTrust} from '../domain/session-policy';
 import {cursorFor,includesCursor,syncHeaders,type Delta} from '../domain/sync';
 import {feedingSequence,applyDelta,eventFingerprint} from '../domain/feeding';
 import {unaffectedDays} from '../domain/attestations';
@@ -75,13 +76,13 @@ export async function deliverBatch(batch:Pending[],base?:Ledger):Promise<Ledger>
  return ledger;
 }
 
-export interface OfflineSnapshot<P>{profile:P;ledger:Ledger;completeDays:string[];expires:number}
+export interface OfflineSnapshot<P>{sessionBound?:true;profile:P;ledger:Ledger;completeDays:string[];expires:number}
 type TrustedCopy=OfflineSnapshot<{zone:string;revision?:number}>;
 
 // Never create or renew device trust as a side effect of a server response.
 // A late acknowledgment from another tab cannot roll back a newer snapshot.
 export function advanceCopy(copy:TrustedCopy|undefined,ledger:Ledger):TrustedCopy|undefined{
- if(!copy||copy.expires<=Date.now())return;
+ if(!copy||!validTrust(copy.expires))return;
  if(copy.ledger.generation===ledger.generation){
   if(copy.ledger.revision>ledger.revision)checkHistory(ledger,copy.ledger);
   else checkHistory(copy.ledger,ledger);
@@ -135,23 +136,28 @@ export function sameQueue(keys:IDBValidKey[],reviewed:Pending[]){
  const expected=new Set(reviewed.map(entry=>entry.eventId));
  return keys.length===expected.size&&keys.every(key=>typeof key==='string'&&expected.has(key));
 }
+export function usableSnapshot(value:OfflineSnapshot<unknown>|undefined){
+ return value?.sessionBound===true&&validTrust(value.expires);
+}
 export function readSnapshot<P>(){
  return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{
   const value=current as OfflineSnapshot<P>|undefined;
-  if(value&&value.expires>Date.now())return value;
+  // Older builds started a fresh 12 hours at opt-in. Their copies have
+  // no verifiable session limit. Retire only the copy, never pending writes.
+  if(usableSnapshot(value))return value;
   if(value)store.delete('feeding');
   return undefined;
  });
 }
 export function mayRefresh(current:OfflineSnapshot<unknown>|undefined,next:OfflineSnapshot<unknown>,enable:boolean){
- return next.expires>Date.now()&&(enable||!!current&&current.expires===next.expires&&current.ledger.generation===next.ledger.generation&&current.ledger.revision<=next.ledger.revision);
+ return validTrust(next.expires)&&(enable||!!current&&current.expires===next.expires&&current.ledger.generation===next.ledger.generation&&current.ledger.revision<=next.ledger.revision);
 }
 // Ledger and profile can advance independently on different tabs. Protect both
 // revision counters, and never carry an attestation across a mismatched pair.
 type CachedProfile={revision?:number};
 export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P>|undefined,next:OfflineSnapshot<P>,enable=false){
  if(!current||enable)return mayRefresh(current,next,enable)?next:undefined;
- if(current.expires!==next.expires||current.expires<=Date.now()||current.ledger.generation!==next.ledger.generation)return;
+ if(current.expires!==next.expires||!validTrust(current.expires)||current.ledger.generation!==next.ledger.generation)return;
  const olderLedger=next.ledger.revision<current.ledger.revision;
  if(olderLedger)checkHistory(next.ledger,current.ledger);
  else checkHistory(current.ledger,next.ledger);
@@ -162,8 +168,16 @@ export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P
 }
 export function saveSnapshot<P extends CachedProfile>(value:OfflineSnapshot<P>,enable=false){
  return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{
-  const merged=mergeSnapshot(current as OfflineSnapshot<P>|undefined,value,enable);
-  if(merged)store.put(merged,'feeding');
+  const saved=current as OfflineSnapshot<P>|undefined;
+  if(!enable&&!usableSnapshot(saved))return;
+  const merged=mergeSnapshot(saved,value,enable);
+  if(merged)store.put({...merged,sessionBound:true},'feeding');
+ });
+}
+// A suspended tab must not remove a fresh opt-in from another sign-in.
+export function retireSnapshot(expires:number){
+ return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{
+  if((current as TrustedCopy|undefined)?.expires===expires)store.delete('feeding');
  });
 }
 export async function clearSnapshot(){await transact('readwrite',s=>s.delete('feeding'),'snapshot');}

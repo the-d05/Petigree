@@ -1,7 +1,8 @@
 import type {Handle} from '@sveltejs/kit/hooks';
 import {env} from 'node:process';
 import {createHash,timingSafeEqual} from 'node:crypto';
-import {createSession,validSession,revokeSession,sessionMaxAge} from '#lib/server/session';
+import {lifetimeHeader} from '#lib/domain/session-policy';
+import {createSession,sessionRemainingMs,revokeSession,sessionMaxAge} from '#lib/server/session';
 // Bounded, process-wide throttle avoids trusting spoofable proxy address headers.
 const failures:number[]=[];
 const interval=60_000,attemptLimit=8;
@@ -22,7 +23,12 @@ const authorize:Handle=async({event,resolve})=>{
  const token=event.cookies.get('petigree_session');
  const basic=timingSafeEqual(a,b);
  const login=event.url.pathname==='/api/session/login'&&event.request.method==='POST';
- if(!login&&event.url.pathname!=='/login'&&!validSession(token,secret))return event.request.method==='GET'&&!event.url.pathname.startsWith('/api/')&&event.request.headers.get('accept')?.includes('text/html')?new Response(null,{status:303,headers:{Location:'/login','Cache-Control':'no-store'}}):new Response('Authentication required',{status:401,headers:{'Cache-Control':'no-store'}});
+ const remaining=login||event.url.pathname==='/login'?0:sessionRemainingMs(token,secret);
+ if(!login&&event.url.pathname!=='/login'&&!remaining)return event.request.method==='GET'&&!event.url.pathname.startsWith('/api/')&&event.request.headers.get('accept')?.includes('text/html')?new Response(null,{status:303,headers:{Location:'/login','Cache-Control':'no-store'}}):new Response('Authentication required',{status:401,headers:{'Cache-Control':'no-store'}});
+ if(event.request.method==='GET'&&remaining){
+  if(event.url.pathname==='/api/session/status')return new Response(null,{status:204,headers:{[lifetimeHeader]:String(remaining)}});
+  if(event.url.pathname==='/api/profile')event.setHeaders({[lifetimeHeader]:String(remaining)});
+ }
  if(!['GET','HEAD','OPTIONS'].includes(event.request.method)&&event.request.headers.get('origin')!==event.url.origin)return new Response('Invalid origin',{status:403});
  if(event.url.pathname==='/api/session/logout'&&event.request.method==='POST'){
   revokeSession(token);return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'petigree_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'+(event.url.protocol==='https:'?'; Secure':'')}});

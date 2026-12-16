@@ -30,3 +30,16 @@ it('rejects a damaged binding and expires at the session deadline',()=>{
  db.setSetting('sessions',db.setting<{binding:string}[]>('sessions',[]).map(row=>({...row,binding:'bad'})));
  expect(validSession(replacement,secret)).toBe(false);
 });
+
+import {sessionRemainingMs} from './session';
+it('exposes only the time left on the current authenticated session, including late opt-in',()=>{
+ vi.useFakeTimers();
+ const secret=crypto.randomUUID(),token=createSession(secret);
+ expect(sessionRemainingMs(token,secret)).toBe(sessionMaxAge*1000);
+ vi.advanceTimersByTime(sessionMaxAge*1000-1000);
+ expect(sessionRemainingMs(token,secret)).toBe(1000);
+ expect(sessionRemainingMs(token,crypto.randomUUID())).toBe(0);
+ expect(sessionRemainingMs(undefined,secret)).toBe(0);
+ revokeSession(token);
+ expect(sessionRemainingMs(token,secret)).toBe(0);
+});

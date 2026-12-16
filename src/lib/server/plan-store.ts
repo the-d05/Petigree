@@ -28,7 +28,7 @@ function planAt(now:Date){
  const records=Object.values(ledger.records),served=records.filter(r=>localDay(r.servedAt,profile.zone)===day),history=dailyHistory(records,validMarks(ledger),profile.zone,day,7);
  const foodVersions=Object.fromEntries(Object.entries(profile.foods).map(([key,p])=>[key,p.id]));
  const inputs={carryover:dryCarryover(records,profile.zone,day),preference:profile.preference,foods:profile.foods,target:profile.target?.source?profile.target:null,history,day,treatLimit:profile.treatLimit,served,elapsedMeals};
- const inputKey=createHash('sha256').update(JSON.stringify({algorithm:5,profileRevision:profile.revision,zone:profile.zone,revision:ledger.revision,windows:profile.mealWindows,inputs})).digest('hex');
+ const inputKey=createHash('sha256').update(JSON.stringify({algorithm:6,profileRevision:profile.revision,zone:profile.zone,revision:ledger.revision,windows:profile.mealWindows,inputs})).digest('hex');
  const prior=db.plans.latest();if(prior?.inputKey===inputKey){cache.set(db,{key:before,snapshot:prior});return prior;}
  const previous=db.plans.feasible(day,profile.zone);
  const id=createHash("sha256").update(inputKey+(previous?.id??"")).digest("hex");

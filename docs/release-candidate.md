@@ -1,3 +1,11 @@
+# Session limits, planning and Settings, December 16, 2026
+
+[fe833e6](https://github.com/the-d05/Petigree/commit/fe833e6c766ae433d7e51aaec5f6a3ac0ab29367) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49804603802). Check the replacement SHA separately in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation).
+
+The [session policy](household-sync.md#session-expiry-and-offline-restart) retires legacy copies whose expiry cannot be tied to sign-in. Offline restart requires fresh opt-in after that upgrade. Pending requests survive. [Settings](../src/lib/components/SettingsEditor.svelte) retains failed edits across tab changes. Planner version 6 addresses decimal boundaries and keeps review-only projections out of serving suggestions.
+
+Local synthetic checks passed on Node 24.24.0, including 150 tests, type checks, production build, smoke and restore, TLS proxy, Chromium household and midnight workflows, and [expiry during correction](../scripts/session-deadline.mjs). The [matrix](acceptance.csv) has 165 tested criteria out of 173 mandatory before checking A09.03 on this push. Remaining [gates](implementation-gates.md) include device and screen reader trials, authorized staging, backup and calibration decisions and the final artwork hold. No deployment or live data use.
+
 # Document and export qualification, December 16, 2026
 
 [196af4f](https://github.com/the-d05/Petigree/commit/196af4f0d4bb03ee253a63b5f01f34cec686cebb) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49803813027). The next revision addresses measured document and export bottlenecks. Local validation passed 137 tests, type checking, build, production smoke and fresh-service restore. [Measurements and limits](plan-archive.md#documents-at-the-storage-limit) cover a ten-year ledger plus plans and 50 MiB of synthetic files.

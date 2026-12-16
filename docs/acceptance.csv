@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,196af4f passed all three jobs in run 49803813027. Resolve the replacement SHA against its own Actions result.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,fe833e6 passed all three jobs in run 49804603802. Check the current SHA in Actions.st its own Actions result.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -169,3 +169,8 @@ A05.11,A05,Reopen and reconnect one local feeding after ten synthetic years,brow
 A10.03,A10,Final sprite and image design follows owner reference photos,product-baseline.md,external,Owner decision,external,Design held until the last phase and receipt of reference photos. Existing generic art is temporary.
 C04.04,C04,Return only current attachment metadata after rollback or concurrent deletion,attachments.ts,gap,Repeated reads decoded all files,tested,household-export.test.ts and document-longevity.mjs cover invalidation and list isolation.
 C05.05,C05,Deliver an internally consistent JSON export while the database changes,household-export.ts,gap,Separate uncoordinated reads,tested,household-export.test.ts covers ordered plans and Unicode across chunks and document changes during delivery.
+A06.11,A06,Bound trusted restart to remaining authenticated lifetime,session-policy.ts,gap,Opt-in started a new twelve hour period,tested,session.test.ts and session-window.test.ts cover signed lifetime and elapsed clocks. outbox.test.ts rejects legacy copies.
+A06.12,A06,End access during an open correction without losing queued records,session-window.ts,gap,An active correction paused normal refresh,tested,session-deadline.mjs verifies offline resume and independent connected revocation in Chromium.
+A04.05,A04,Preserve settings drafts through interrupted or repeated submission,settings-editor.svelte.ts,gap,An unconfirmed write could leave submission state ambiguous,tested,household.mjs checks incomplete limits and dropped and delayed saves with one committed revision.
+N05.04,N05,Compare decimal energy and supplemental limits consistently,planner.ts,gap,Binary rounding could cross exact limits,tested,planner.test.ts and nutrition.test.ts cover decimal boundaries and invalid history.
+N07.07,N07,Keep infeasible projections separate from actionable suggestions,+page.svelte,gap,Review-only items could appear as suggested portions,tested,midnight.mjs checks a populated infeasible plan and enabled manual entry without suggestion labels.

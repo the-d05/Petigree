@@ -67,6 +67,19 @@ try{
  assert.equal(records.earlier.discarded,.5);
  assert.equal(records.earlier.consumed,.5);
  assert.equal(records.grazing.consumed,.25);
+ // Keep upcoming meals in the fixture regardless of the CI worker's clock.
+ const future=await get('/api/profile');
+ const offset=((6-new Date().getUTCHours()+36)%24)-12;
+ future.zone=offset===0?'UTC':'Etc/GMT'+(offset<0?'+':'-')+Math.abs(offset);
+ future.target={min:900,max:910,source:'Synthetic unreachable target'};
+ assert.equal((await api.put(origin+'/api/profile',{headers:{origin},data:future})).status(),200);
+ const review=await (await api.post(origin+'/api/plan',{headers:{origin}})).json();
+ assert.equal(review.result.feasible,false);
+ assert(review.result.items.length>0);
+ await page.reload();
+ await page.getByText(/Projected energy falls below/).waitFor();
+ await page.locator('.food:enabled').first().click({trial:true});
+ assert.equal(await page.locator('.food').filter({hasText:'Suggested'}).count(),0);
  assert.deepEqual(errors,[]);
  console.log('Cross-day availability, numeric projection and wet reconciliation passed');
 }finally{

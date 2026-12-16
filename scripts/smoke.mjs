@@ -26,6 +26,9 @@ async function waitUntilReady(){
 try{
  await waitUntilReady();
  assert.equal((await fetch(origin+'/api/ledger')).status,401);
+ const denied=await request('/api/session/status');
+ assert.equal(denied.status,401);
+ assert.equal(denied.headers.has('x-petigree-session-remaining-ms'),false);
  const login=await request('/api/session/login',{method:'POST',headers:{authorization}});
  assert.equal(login.status,204);
  const cookie=login.headers.get('set-cookie');assert(cookie);assert.match(cookie,/HttpOnly/i);assert.match(cookie,/SameSite=Strict/i);
@@ -36,6 +39,11 @@ try{
  assert.equal((await fetch(origin+'/api/ledger',{headers:{cookie:session}})).status,401);
  assert.equal((await fetch(origin+'/api/ledger',{headers:{authorization}})).status,401);
  const relogin=await request('/api/session/login',{method:'POST',headers:{authorization}});assert.equal(relogin.status,204);const activeCookie=relogin.headers.get('set-cookie').split(';')[0];headers.cookie=activeCookie;
+ const status=await request('/api/session/status');
+ assert.equal(status.status,204);
+ assert.equal(status.headers.get('cache-control'),'no-store');
+ const remaining=Number(status.headers.get('x-petigree-session-remaining-ms'));
+ assert(remaining>0&&remaining<=12*3600000);
  assert.equal((await request('/')).status,200);
  assert.equal((await request('/manifest.webmanifest')).status,200);
  const ledger=await (await request('/api/ledger')).json();

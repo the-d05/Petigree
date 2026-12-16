@@ -13,7 +13,12 @@ export const GET:RequestHandler=({request,cookies})=>{
    const stop=()=>{if(closed)return;closed=true;clearInterval(timer);request.signal.removeEventListener('abort',stop);try{controller.close();}catch{}};
    cleanup=stop;
    const tick=()=>{if(closed)return;try{
-    if(!env.PETIGREE_PASSWORD||!validSession(token,env.PETIGREE_PASSWORD)){stop();return;}
+    if(!env.PETIGREE_PASSWORD||!validSession(token,env.PETIGREE_PASSWORD)){
+     // A cookie may have rotated in another tab. Ask the client to validate
+     // its current cookie without sending anything else from this session.
+     controller.enqueue(encoder.encode('event: session-ended\ndata: {}\n\n'));
+     stop();return;
+    }
     const revision=database().revision();
     if(revision!==previous){controller.enqueue(encoder.encode('data: '+JSON.stringify({revision})+'\n\n'));previous=revision;}
     else controller.enqueue(encoder.encode(': heartbeat\n\n'));

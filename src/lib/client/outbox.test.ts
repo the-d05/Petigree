@@ -1,6 +1,6 @@
 import {afterEach,it,expect,vi} from 'vitest';
 import {emptyLedger} from '../domain/feeding';
-import {sameQueue,mayRefresh,deliver,SessionExpired,SyncConflict} from './outbox';
+import {sameQueue,mayRefresh,usableSnapshot,deliver,SessionExpired,SyncConflict} from './outbox';
 const request={eventId:'a',expected:0,at:'2026-01-01T00:00:00Z',reverse:'x'};
 afterEach(()=>vi.unstubAllGlobals());
 it('does not delete newly arrived or replaced pending records',()=>{
@@ -144,4 +144,11 @@ it('refuses divergent cached histories during acknowledgments and independent pr
  const fork=execute(emptyLedger(),action,'fork',request.at);
  expect(()=>advanceCopy(copy,fork)).toThrow(/differs/);
  expect(()=>mergeSnapshot(copy,{...copy,ledger:fork})).toThrow(/differs/);
+});
+
+it('requires fresh opt-in for copies that predate server-bounded trust',()=>{
+ const copy={ledger:emptyLedger(),profile:{},completeDays:[],expires:Date.now()+10000};
+ expect(usableSnapshot(copy)).toBe(false);
+ expect(usableSnapshot({...copy,sessionBound:true})).toBe(true);
+ expect(usableSnapshot({...copy,sessionBound:true,expires:Date.now()+86400000})).toBe(false);
 });

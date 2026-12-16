@@ -55,7 +55,9 @@ export function rollingTrend(days: readonly DailyTotal[], expectedDays: number) 
     days.every(d => d.completeLog && d.reliable && Number.isFinite(d.kcal) && d.kcal > 0 && Number.isFinite(d.supplemental) && d.supplemental >= 0 && d.supplemental <= d.kcal);
   if (!usable || expectedDays <= 0) return null;
   const kcal = days.reduce((sum,d) => sum+d.kcal,0);
-  return { averageKcal: kcal/expectedDays, supplementalFraction: days.reduce((sum,d)=>sum+d.supplemental,0)/kcal };
+  const supplemental=days.reduce((sum,d)=>sum+d.supplemental,0);
+  if(!Number.isFinite(kcal)||!Number.isFinite(supplemental))return null;
+  return { averageKcal: kcal/expectedDays, supplementalFraction:supplemental/kcal };
 }
 export const allowedCategories: Record<Meal, readonly Category[]> = {
   breakfast: ['pate','dry','lickable'], lunch: ['pate','chase','lickable'],

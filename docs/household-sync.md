@@ -1,10 +1,20 @@
 # Household synchronization and Journal
 
+## Session expiry and offline restart
+
+The server supplies the signed-in session's remaining lifetime on authenticated profile reads and at `GET /api/session/status`. The [client](../src/lib/client/session-window.ts) counts from the start of the request and keeps the earlier deadline across checks. Enabling offline restart late in a session grants only the remaining time, up to 12 hours from sign-in. Copies created before this policy are retired on first read by the updated client. Sign in online and enable offline restart again to create a new copy. The separate pending queue survives.
+
+While the document is open, both wall time and elapsed time constrain access. Expiry hides private views even during correction or queue review. The browser rechecks on resume, reconnection and a closed or revoked event stream. A confirmed denial clears trust and redirects to sign-in. A network failure cannot renew access. [Chromium scenarios](../scripts/session-deadline.mjs) exercise offline expiry with a queued feeding and connected revocation with an open dialog.
+
+An offline device cannot discover a remote revocation immediately. Closed browsers rely on the device clock at restart. The access limit provides neither encryption nor guaranteed erasure. Use only a trusted, locked device. Verify OS suspension, storage eviction and standalone restart on the intended tablet.
+
 ## Two connected devices
 
 A successful synchronization checks the saved plan's profile revision. A newer revision refreshes the active profile, local calendar and trusted feeding copy. Settings drafts remain separate. An outdated draft cannot replace a newer profile. Discarding the draft loads the current household settings. The server now checks the revision and writes both settings and product history within the same SQLite transaction.
 
-Plan input version 5 includes the profile revision. The Feeding view displays a recorded result only when the household date, zone, elapsed meals, profile and ledger revisions match and the client is online with no blocked or queued changes. Other results are local previews. Existing serving versions and archived plans remain unchanged.
+The [Settings editor](../src/lib/client/settings-editor.svelte.ts) keeps a private draft across tab switches. Its form rejects incomplete energy ranges, blocks repeated submissions and retains the draft on transport failure. If confirmation is lost, compare with the latest household settings before retrying. Reloading the page clears unsaved edits.
+
+Plan input version 6 includes the profile revision and invalidates version 5 results for new requests. The [planner](../src/lib/domain/planner.ts) compares decimal energy limits at floating-point precision, rejects duplicate or unreliable dates in the seven-day trend and leaves the supplemental fraction unknown at zero energy. An infeasible projection explains the missed objective. Manual recording stays available without suggested portions. The Feeding view displays a recorded result only when the household date, zone, elapsed meals, profile and ledger revisions match and the client is online with no blocked or queued changes. Other results are local previews. Existing serving versions and archived plans remain unchanged.
 
 Trusted tabs reconcile different profile and ledger revisions within the same trust period and ledger generation. They retain the newer parts and drop uncertain completeness marks until the next refresh. This does not grant trust to a new browser or extend the existing expiration.
 
