@@ -10,7 +10,7 @@ export async function checkGatewayRestart(browser,origin,password){
  const backend=new URL(origin);
  assert.equal(backend.hostname,'127.0.0.1');
  const context=await browser.newContext();
- let mode='online',base,withheld=0,substituted=0;
+ let mode='online',base,withheld=0,substituted=0,recordRepairs=false;
  const repairs=[];
  const gateway=createServer((req,res)=>{
   if(mode==='stalled'&&req.url==='/'){
@@ -21,6 +21,12 @@ export async function checkGatewayRestart(browser,origin,password){
   if(mode==='silent'&&req.url==='/api/session/status'){
    res.writeHead(503);res.end();return;
   }
+  // Track the explicit repair exercise separately from initial navigation,
+  // which legitimately fetches scripts with the page's session cookie.
+  if(recordRepairs&&['substituted-script','changed-build','repair'].includes(mode)&&
+     (req.url==='/offline-shell'||req.url.endsWith('.js'))){
+   repairs.push({path:req.url,authenticated:!!(req.headers.cookie||req.headers.authorization),mode});
+  }
   // Only substitute public worker downloads, not the authenticated page's scripts.
   if(mode==='substituted-script'&&req.url.startsWith('/_app/immutable/')&&req.url.endsWith('.js')&&!req.headers.cookie&&!req.headers.authorization){
    substituted++;
@@ -28,7 +34,6 @@ export async function checkGatewayRestart(browser,origin,password){
    res.end('<html>Synthetic gateway error</html>');return;
   }
   if((mode==='substituted-script'||mode==='changed-build'||mode==='repair')&&(req.url==='/offline-shell'||req.url.endsWith('.js'))){
-   repairs.push({path:req.url,authenticated:!!(req.headers.cookie||req.headers.authorization)});
    if(mode==='changed-build'&&req.url==='/offline-shell'){
     res.writeHead(200,{'content-type':'text/html','x-petigree-shell':'other-release'});
     res.end('<html>Other release</html>');return;
@@ -85,10 +90,13 @@ export async function checkGatewayRestart(browser,origin,password){
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
 
+  recordRepairs=true;
   await checkDeviceSetup(page,value=>{mode=value;});
+  recordRepairs=false;
   assert(repairs.some(r=>r.path==='/offline-shell'));
   assert(repairs.some(r=>r.path.endsWith('.js')));
-  assert(!repairs.some(r=>r.authenticated));
+  assert(repairs.some(r=>r.mode==='substituted-script'&&r.path.endsWith('.js')));
+  assert.deepEqual(repairs.filter(r=>r.authenticated),[]);
 
   // Commit upstream without delivering a single response header. The
   // browser must release the replay lock and retry the original event ID.
