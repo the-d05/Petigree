@@ -114,12 +114,12 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,b295091 passed all three jobs in run 49851131359. Check the current SHA in Actions.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,016b20d passed all three jobs in run 49853852342. Check the current SHA in Actions.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
 A11.02,A11,Only synthetic household fixtures and approved assets,repository,unverified,tracked file audit required,tested,qualification.md source and tracked asset review
-E01.01,E01,HTTPS LXC systemd health and restart confirmed,deployment.md,external,external,external,external
+E01.01,E01,HTTPS LXC systemd health and restart confirmed,deployment.md,external,external,external,Synthetic service preflight and extracted TLS checks passed. Target systemd startup and restart through the actual proxy remain open.
 E02.01,E02,Portrait tablet household gesture acceptance,physical device,external,external,external,external
 E03.01,E03,Actual label calibration and clinical reference confirmed,household,external,external,external,external
 E04.01,E04,Backup retention and offline trust accepted,household,external,external,external,external
@@ -151,7 +151,7 @@ J03.05,J03,Show care periods with distinct date coverage and corrected observati
 A04.04,A04,Refresh care and settings from a connected device without replacing active drafts,care-version.ts and profile.ts,gap,Refresh required reconnect,tested,household.mjs and retention.test.ts
 A05.06,A05,Preserve newer profile and ledger revisions across trusted tabs,outbox.ts,gap,Only ledger compared,tested,outbox.test.ts covers split revisions and reset or expiry boundaries
 N07.04,N07,Match the recorded plan to the current profile and household calendar,plan-context.ts,gap,Compared only ledger revision,tested,sync.test.ts and household.mjs
-A09.05,A09,Compare compressed runtime packages and run recovery with production dependencies,verify-package.sh,gap,Build timestamp changed identical source,tested,Local Node 24.24.0 clean rebuild comparison and extracted smoke
+A09.05,A09,Compare compressed runtime packages and run recovery with production dependencies,verify-package.sh,gap,Build timestamp changed identical source,tested,Node 24.24.0 identical rebuilds including locked production dependency. Extracted smoke and recovery without npm install. Candidate tamper and substitution checks.
 A05.07,A05,Interrupted acknowledgment keeps both the retry queue and prior trusted state until a single local commit,outbox.ts,gap,Separate deletion and cache writes,tested,Chromium interrupted-ack.mjs abort and offline restart with exactly one committed event per ID
 A06.08,A06,Rotate only the calling session and clear sibling tabs on sign-out,session.ts and device-events.ts,gap,An active dialog could delay expiry detection,tested,session.test.ts and Chromium tab-session.mjs check expiry and sign-out during a correction
 N07.05,N07,Offline edits and reversals invalidate the original serving date without clearing unrelated marks,attestations.ts,gap,Prior marks survived until refresh,tested,outbox.test.ts covers corrections and reversal across local calendar boundaries

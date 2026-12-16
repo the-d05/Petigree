@@ -5,20 +5,8 @@ This is a proposed rehearsal. No infrastructure change is authorized. Use only s
 ## E01. Isolated build and routing
 
 1. After authorization, allocate an unused CT ID, private IP and internal HTTPS hostname distinct from any live origin. Use a new unprivileged Linux LXC with systemd, local SQLite storage and no production mounts, credentials, port forwarding or public DNS route. Record CT ID, storage, firewall rules and reverse proxy configuration before changes. Use a separate disposable recovery CT or equivalent isolated test machine. Never clone household state for this drill.
-2. Pin the application commit in [release-candidate.md](release-candidate.md). Verify git rev-parse HEAD and the Actions run head match. On a clean Linux build host with Node 22.24.0 run the following as a non-root builder in the checkout.
-
-```sh
-set -eu
-npm ci --strict-peer-deps --engine-strict --no-audit --no-fund
-npm run check
-npm test
-npm run build
-npm audit
-bash scripts/verify-package.sh
-node scripts/https-smoke.mjs
-```
-
-3. Use the [verified runtime package](runtime-package.md). Keep an immutable release directory per SHA. Transfer build/, server.mjs, scripts/backup.mjs, scripts/backup-cycle.mjs, scripts/verify-ledger.mjs, package.json and package-lock.json. Install runtime dependencies with npm ci --omit=dev --strict-peer-deps --engine-strict in that directory. Keep the release read-only to the petigree service account. Point /opt/petigree to it. Keep the previous release available. Verify /usr/bin/node is the qualified version. Review [the unit](../deploy/petigree.service) with systemd-analyze verify before installing it in staging. Set StateDirectoryMode=0700 in a service override. Create a root-only /etc/petigree/environment (0600) with a unique PETIGREE_PASSWORD and ORIGIN equal to the exact HTTPS origin without trailing slash.
+2. Record the exact application commit and successful Actions run in the staging evidence. Follow the [candidate verification procedure](runtime-package.md) on a trusted host and after transfer. Use the manifest checksum from the job log. Reject a partial run, missing files or any mismatch.
+3. Extract the verified petigree.tar.gz to a new immutable release directory per SHA. It already includes the production dependencies. Keep it read-only to the petigree account, point /opt/petigree at it and keep the previous release available. Check /usr/bin/node against the qualified version and verify the supplied petigree.service with systemd-analyze verify before installing it in staging. Keep the backup templates separate pending a recovery rehearsal. Create a root-only /etc/petigree/environment (0600) with a unique PETIGREE_PASSWORD and ORIGIN set to the exact canonical HTTPS origin without a trailing slash. The unit creates private state with mode 0700 and checks configuration and storage before starting Node. See [startup checks](deployment.md#service-startup-checks).
 4. For a separate Nginx Proxy Manager CT, restrict TCP 3000 to the proxy IP before setting HOST to the staging CT private address in the environment file. Keep the backend on an isolated trusted link. Use a trusted certificate, preserve Host, disable caching and proxy buffering, set client_max_body_size 6m and a streaming read timeout longer than the heartbeat. Disable request body, cookie and authorization logging. Route only the staging host. Start the staged service after daemon reload.
 5. Require HTTPS /api/health to return 200 and status ok, unauthenticated /api/ledger 401, HTTP redirect or refusal, and direct backend refusal from a tablet. Verify login issues Secure, HttpOnly, SameSite=Strict. Require wrong-origin authenticated writes to return 403 and oversized authenticated requests 413 without mutation. Confirm two clients see updates without refreshing and logout terminates private access. Restart the staged unit and verify the saved ledger and plan. Inspect journal and proxy logs for synthetic note or credential leakage. Any discrepancy blocks promotion.
 

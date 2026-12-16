@@ -23,7 +23,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Compare clean packages and smoke test production dependencies
-        run: bash scripts/verify-package.sh
+        run: bash scripts/verify-package.sh "$RUNNER_TEMP/petigree-candidate"
       - name: Synthetic HTTPS deployment regression
         id: tls
         run: node scripts/https-smoke.mjs
@@ -47,6 +47,14 @@ jobs:
       - name: Enforce HTTPS regression result
         if: always()
         run: test '${{ steps.tls.outcome }}' = success
+      - name: Retain synthetic staging candidate
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/development/domain-foundation'
+        uses: actions/upload-artifact@v4
+        with:
+          name: petigree-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/petigree-candidate
+          if-no-files-found: error
+          retention-days: 14
   browser:
     runs-on: ubuntu-24.04
     strategy:

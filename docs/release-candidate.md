@@ -1,3 +1,11 @@
+# Offline staging package and service startup, December 16, 2026
+
+[016b20d](https://github.com/the-d05/Petigree/commit/016b20d9af3fc2820fe364cf67d208126fb72fe3) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49853852342). Verify the replacement SHA and manifest in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) before using its [candidate](runtime-package.md).
+
+Two clean Linux x64 builds on Node 24.24.0 produced identical compressed runtime archives with locked production dependencies. The unpacked application passed startup configuration tests, forced restart, backup and restore and a synthetic TLS proxy exercise with no npm install on the target. The verifier rejected altered archives, modified units, manifest substitution, links and unexpected files. The local systemd check needed a temporary unit pointing to the local Node binary. Verify the shipped /usr/bin/node path, permissions and restart on the authorized host.
+
+The [matrix](acceptance.csv) has 175 tested mandatory criteria plus A09.03 when the current revision passes all jobs. Seven of 183 still require device, household, staging or artwork evidence. The next milestone is an authorized [synthetic trial](staging.md). Existing artwork can carry that trial. [Reference photos](product-baseline.md) are needed only for the final design phase. No infrastructure or household changes.
+
 # Gateway outage and interrupted feeding recovery, December 16, 2026
 
 [b295091](https://github.com/the-d05/Petigree/commit/b295091161a87c4b8ba9a7045430a63d7d62dd77) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49851131359). Check A09.03 on the replacement revision in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation).
