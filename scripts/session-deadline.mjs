@@ -18,11 +18,21 @@ export async function checkSessionDeadline(browser,origin,password){
     assert(Number(response.headers()[header])>0);
     await route.fulfill({response,headers:{...response.headers(),[header]:'90000'}});
    });
+   // Simulate only the display query. Actual launcher acceptance needs Android.
+   if(offline)await page.addInitScript(()=>{
+    const original=window.matchMedia.bind(window);
+    window.matchMedia=query=>original(query==='(display-mode: standalone)'?'all':query);
+   });
    await page.goto(origin);
    await page.locator('.food:enabled').first().waitFor();
    await button('Settings').click();
+   const setup=page.getByRole('region',{name:'Device setup'});
+   if(offline)await setup.getByText('Running in a standalone app window.').waitFor();
+   await setup.getByText(/Offline launch unavailable/).waitFor();
    await button('Enable offline restart').click();
    await button('Remove local feeding copy').click({trial:true});
+   await setup.getByText(/Feeding copy saved/).waitFor();
+   await setup.getByText(/Offline launch unavailable/).waitFor();
    if(offline){
     const {expires}=await localState(page);
     const remaining=expires-await page.evaluate(()=>Date.now());

@@ -1,3 +1,4 @@
+import {checkDeviceSetup} from './device-setup.mjs';
 import {localState} from './queued-reconnect.mjs';
 import assert from 'node:assert/strict';
 import {createServer,request} from 'node:http';
@@ -10,6 +11,7 @@ export async function checkGatewayRestart(browser,origin,password){
  assert.equal(backend.hostname,'127.0.0.1');
  const context=await browser.newContext();
  let mode='online',base,withheld=0;
+ const repairs=[];
  const gateway=createServer((req,res)=>{
   if(mode==='stalled'&&req.url==='/'){
    res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
@@ -19,7 +21,14 @@ export async function checkGatewayRestart(browser,origin,password){
   if(mode==='silent'&&req.url==='/api/session/status'){
    res.writeHead(503);res.end();return;
   }
-  if(mode!=='online'&&mode!=='silent'){
+  if((mode==='changed-build'||mode==='repair')&&(req.url==='/offline-shell'||req.url.endsWith('.js'))){
+   repairs.push({path:req.url,authenticated:!!(req.headers.cookie||req.headers.authorization)});
+   if(mode==='changed-build'&&req.url==='/offline-shell'){
+    res.writeHead(200,{'content-type':'text/html','x-petigree-shell':'other-release'});
+    res.end('<html>Other release</html>');return;
+   }
+  }
+  if(!['online','silent','changed-build','repair'].includes(mode)){
    const status=mode==='stalled'?503:mode;
    res.writeHead(status,{'content-type':'text/plain','cache-control':'no-store'});
    res.end('Synthetic gateway '+status);
@@ -56,6 +65,11 @@ export async function checkGatewayRestart(browser,origin,password){
   await page.getByRole('button',{name:'Remove local feeding copy'}).click({trial:true});
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+
+  await checkDeviceSetup(page,value=>{mode=value;});
+  assert(repairs.some(r=>r.path==='/offline-shell'));
+  assert(repairs.some(r=>r.path.endsWith('.js')));
+  assert(!repairs.some(r=>r.authenticated));
 
   // Commit upstream without delivering a single response header. The
   // browser must release the replay lock and retry the original event ID.

@@ -1,3 +1,4 @@
+import {version} from '$app/env';
 import type {Handle} from '@sveltejs/kit/hooks';
 import {env} from 'node:process';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -52,6 +53,7 @@ export const handle:Handle=async input=>{
   status=response.status;
   // Apply to successful responses, redirects, login/logout and denied requests alike.
   const headers=new Headers(response.headers);
+  if(input.event.url.pathname==='/offline-shell'&&status===200)headers.set('X-Petigree-Shell',version);
   headers.set('Cache-Control','no-store');
   headers.set('X-Content-Type-Options','nosniff');
   headers.set('X-Frame-Options','DENY');

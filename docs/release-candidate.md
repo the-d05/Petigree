@@ -1,3 +1,11 @@
+# Tablet launch and offline file repair, December 16, 2026
+
+[be16481](https://github.com/the-d05/Petigree/commit/be1648149b34e658decb3c22bdcc5b8a8a2aa4b9) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49856249727). Its downloaded staging bundle matched the hosted archive checksum and independently logged manifest digest. Use the [replacement revision's run](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) and its own package for this change.
+
+[Tablet setup](household-sync.md#tablet-setup-and-offline-restart) separates standalone display, public file availability and the trusted feeding copy. Local type checks, 170 unit tests, production build and the Chromium browser suite passed. [Synthetic eviction](../scripts/device-setup.mjs) removed the cached shell and a script, rejected a shell from another build, repaired the files without credentials and required fresh opt-in after independent loss of the feeding copy. [Display simulation](../scripts/session-deadline.mjs) verified that standalone mode can still lack offline launch support.
+
+The [matrix](acceptance.csv) remains at 175 tested of 183 mandatory criteria before checking A09.03 on this revision. Seven device, household, host and artwork items remain after a successful run. [A05.04](staging.md#e02-and-e03-household-protocol) still requires an actual Android launch. No staging, artwork, device management or fullscreen changes.
+
 # Offline staging package and service startup, December 16, 2026
 
 [016b20d](https://github.com/the-d05/Petigree/commit/016b20d9af3fc2820fe364cf67d208126fb72fe3) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49853852342). Verify the replacement SHA and manifest in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) before using its [candidate](runtime-package.md).

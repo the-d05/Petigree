@@ -190,6 +190,7 @@ export function saveSnapshot<P extends CachedProfile>(value:OfflineSnapshot<P>,e
   if(!enable&&!usableSnapshot(saved))return;
   const merged=mergeSnapshot(saved,value,enable);
   if(merged)store.put({...merged,sessionBound:true},'feeding');
+  return !!merged;
  });
 }
 // A suspended tab must not remove a fresh opt-in from another sign-in.

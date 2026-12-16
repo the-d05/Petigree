@@ -62,6 +62,12 @@ The approved journal includes daily chronology, longer-term summaries, appetite,
 
 CSV/JSON exports, printable veterinary summaries, configurable retention and private backup handling form part of the target.
 
+## Tablet access
+
+Petigree is an installable progressive web app. A single household server runs the application and keeps its SQLite database. After authorized staging, open its private HTTPS address in Chrome on Android, install from the browser menu and launch from the home screen. No separately maintained Android APK is required. Other devices can use the same address in a browser.
+
+See [tablet setup and offline restart](docs/household-sync.md#tablet-setup-and-offline-restart) and the [staging trial](docs/staging.md). The current app requests standalone display. The optional edge-to-edge presentation remains deferred.
+
 ## Architecture
 
 ```mermaid

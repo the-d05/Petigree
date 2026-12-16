@@ -1,5 +1,12 @@
 # Household synchronization and Journal
 
+## Tablet setup and offline restart
+
+1. After the isolated HTTPS service is available, sign in with the synthetic test profile. In [Chrome on Android](https://support.google.com/chrome/answer/9658361?hl=en&co=GENIE.Platform%3DAndroid), use the installation option in the browser menu. Close the tab and launch from the new home screen icon.
+2. In Settings, find **Petigree on this device**. Confirm that the current window says it is standalone. An icon that opens another browser tab fails this check. The [manifest](../static/manifest.webmanifest) requests standalone display. Android may still show the time, battery and system navigation. Later, the optional [fullscreen display mode](https://web.dev/learn/pwa/app-design) can be evaluated on the target tablet. Preventing users from leaving the app would be a separate [device management decision](https://developer.android.com/work/dpc/dedicated-devices/lock-task-mode).
+3. Use **Check offline setup** to check the public launch document and asset list. **Repair app files** downloads missing files while online. The [worker](../src/service-worker.ts) accepts only its own list, omits credentials, rejects redirects and requires a matching build identifier on the launch document. If repair fails after an upgrade, synchronize, close all Petigree windows and reopen online. Avoid clearing site storage while changes are pending.
+4. Only on a trusted private tablet, use **Enable offline restart** in the launched app. [Device setup](../src/lib/components/DeviceSetup.svelte) separately checks for a readable feeding copy with the expected deadline. The displayed deadline uses the device clock. If that copy is missing, enable it again while connected. Repairing public files cannot recreate private records, renew a session or recover a deleted queue. No check guarantees that the OS will retain storage later.
+
 ## Session expiry and offline restart
 
 The server supplies the signed-in session's remaining lifetime on authenticated profile reads and at `GET /api/session/status`. The [client](../src/lib/client/session-window.ts) counts from the start of the request and keeps the earlier deadline across checks. Enabling offline restart late in a session grants only the remaining time, up to 12 hours from sign-in. Copies created before this policy are retired on first read by the updated client. Sign in online and enable offline restart again to create a new copy. The separate pending queue survives.

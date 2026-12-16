@@ -1,4 +1,5 @@
 <script lang="ts">
+ import DeviceSetup from '#lib/components/DeviceSetup.svelte';
  import FeedingRecap from '#lib/components/FeedingRecap.svelte';
  import {checkQueueHistory,requireReplayHistory} from '#lib/client/queue-history';
  import {accessDenied,apiFetch} from '#lib/client/api-fetch';
@@ -50,8 +51,16 @@
  import type {Preference} from '#lib/domain/planner';
  let preference=$state<Preference>({});
  type OfflineProfile={preference?:Preference;revision?:number;foods:Record<Category,Product>;zone:string;name:string;target:{min:number;max:number;source?:string}|null;treatLimit:number;mealWindows?:MealWindows};
- let trustedDevice=$state(false),offline=$state(false),snapshotExpiry=0;
- async function cacheFeeding(enable=false){if(!trustedDevice||!snapshotExpiry||snapshotExpiry<=Date.now())return;await saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:confirmed,completeDays:[...completeDays],expires:snapshotExpiry},enable);}
+ let trustedDevice=$state(false),offline=$state(false),snapshotExpiry=$state(0);
+ async function cacheFeeding(optInDeadline=0){
+  const expires=optInDeadline||snapshotExpiry;
+  if((!optInDeadline&&!trustedDevice)||!expires||expires<=Date.now())return false;
+  return saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:confirmed,completeDays:[...completeDays],expires},!!optInDeadline);
+ }
+ function forgetMissingCopy(deadline:number){
+  if(snapshotExpiry!==deadline)return;
+  trustedDevice=false;snapshotExpiry=0;
+ }
  function applyProfile(profile:OfflineProfile){
   savedPlan=null;
   preference=profile.preference??{};profileRevision=profile.revision??0;
@@ -67,8 +76,10 @@
     await refresh();
     if(offline||!ready||blocked||endingSession)return;
     if(!access.check()||!access.expires)return;
-    trustedDevice=true;snapshotExpiry=access.expires;
-    await cacheFeeding(true);
+    const deadline=access.expires;
+    if(!await cacheFeeding(deadline))throw Error('Offline copy was not saved. Check your session and try again.');
+    if(endingSession||!access.check())return;
+    trustedDevice=true;snapshotExpiry=deadline;
    });
   }catch(e){trustedDevice=false;snapshotExpiry=0;error=String(e);}
   finally{busy=false;}
@@ -598,7 +609,9 @@
  <CareTab journal={careJournal} {zone}/>
  {:else if tab==='Settings'}<section><h2>Settings</h2>
  {#if ready}<SettingsEditor editor={settings} profile={activeSettings} {names} {categories}/>{/if}
- <p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={signOut}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication until this session ends, at most 12 hours from sign-in. Care documents and credentials are not stored.</small>{#if trustedDevice}<button disabled={busy} onclick={()=>void changeTrust(disableOffline)}>Remove local feeding copy</button>{:else}<button disabled={busy||offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
+ <p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={signOut}>Sign out</button><small>Sync pending entries before signing out.</small>
+ <DeviceSetup expires={trustedDevice?snapshotExpiry:0} {offline} forget={forgetMissingCopy}/>
+ <h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication until this session ends, at most 12 hours from sign-in. Care documents and credentials are not stored.</small>{#if trustedDevice}<button disabled={busy} onclick={()=>void changeTrust(disableOffline)}>Remove local feeding copy</button>{:else}<button disabled={busy||offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
  <FeedingRetention {requestPrivate} unavailable={offline||!ready||queued>0||blocked} afterDelete={async()=>{await disableOffline();savedPlan=null;completeDays=[];await refresh();await loadHistory();}}/>
  <Retention {requestPrivate} {zone} afterDelete={()=>{careJournal.resetAfterRetention();void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
