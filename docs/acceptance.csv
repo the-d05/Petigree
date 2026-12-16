@@ -99,7 +99,7 @@ A04.01,A04,Second device receives remote ledger update,ledger/stream,tested,brow
 A04.02,A04,Reconnect refreshes settings and care changes,+page.svelte,unverified,resync coverage missing,tested,reconnect-browser.mjs
 A05.01,A05,Offline restart retains pending count,outbox.ts,tested,browser.mjs,tested,browser.mjs
 A05.02,A05,Reconnect drains queue into ledger,outbox.ts,tested,browser.mjs,tested,browser.mjs
-A05.03,A05,Stale queued action can be resolved without losing unrelated work,outbox.ts,unverified,prior batch-only review did not meet criterion,tested,"Local Chromium selective-conflict-browser.mjs preserved the unrelated event after explicit discard; unit tests cover dependencies and idempotent acknowledgment; hosted candidate verification pending"
+A05.03,A05,Stale queued action can be resolved without losing unrelated work,outbox.ts,unverified,prior batch-only review did not meet criterion,tested,"Run 115 at 288f355 passed selective-conflict-browser.mjs and unit tests; explicit discard retained unrelated work and dependencies were classified"
 A05.04,A05,PWA installation launches signed-in shell,manifest.webmanifest,unverified,install test missing,unverified,Run 105 passed Chromium manifest and installability and private cache assertions; actual OS installation external.
 A06.01,A06,Unauthorized ledger read denied,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
 A06.02,A06,Foreign mutation origin rejected,hooks.server.ts,tested,smoke.mjs,tested,smoke.mjs
@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,"Previous 56f6c8f passed run 49635363329; replacement application revision requires exact-SHA hosted validation"
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,tested,"288f355 https://github.com/the-d05/Petigree/actions/runs/49687423460"
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -138,4 +138,4 @@ A09.04,A09,Full build and test dependency advisory review and reproducible brows
 C06.10,C06,Delayed correction and case-variant retries cannot recreate deleted care,care.ts,gap,RC2 independent review,tested,retention.test.ts
 F06.07,F06,Reconcile a partially consumed wet serving after automatic closure from Journal,+page.svelte,gap,RC2 independent review,tested,midnight.mjs
 N06.04,N06,Reserve only outstanding prior dry energy once without increasing observed intake,history.ts and planner.ts,gap,RC2 independent review,tested,midnight.mjs
-A05.05,A05,Selective review rejects changed queue or server state without deleting unrelated records,PendingReview.svelte and outbox.ts,gap,Batch-only review,tested,"Local Chromium selective-conflict-browser.mjs rejects stale full-queue review and changed server revision without deletion; hosted candidate validation pending"
+A05.05,A05,Selective review rejects changed queue or server state without deleting unrelated records,PendingReview.svelte and outbox.ts,gap,Batch-only review,tested,"Run 115 at 288f355 passed stale full-queue and server revision rejection without deletion"

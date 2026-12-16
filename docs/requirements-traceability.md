@@ -35,11 +35,11 @@ Controlling baseline: product-baseline.md. Each row is an acceptance unit, not a
 | A02 | Transactional events, idempotency, revisions | V | store.ts, smoke.mjs; run 92 |
 | A03 | UTC/IANA, DST, receipt timestamps and skew validation | V | calendar.test.ts, store.ts and smoke.mjs verify DST, separate receipt and rejection of future events before mutation (local batch B1) |
 | A04 | SSE and multiple device consistency | V | browser.mjs; run 89 |
-| A05 | Offline queue, restart and explicit pending status | P | Run 105 offline recovery, Chromium installability and cache scope pass. A05.03 reopened: selective per-entry reconciliation passed local Chromium regression; hosted exact-revision verification pending. Physical PWA install open. |
+| A05 | Offline queue, restart and explicit pending status | P | Run 105 offline recovery, Chromium installability and cache scope pass. A05.03 reopened: selective per-entry reconciliation passed local Chromium and hosted run 115 at 288f355. Physical PWA install open. |
 | A06 | Session authentication, CSRF, private scope | V | Run 105 synthetic HTTPS, security headers, revoked stream, authorization and body limit pass |
 | A07 | Structured operational logging without private payloads | V | hooks.server.ts and smoke.mjs verify structured response logs with fixed fields and no credentials, paths or record contents (local batch B1) |
 | A08 | Backup restore, migration and upgrade safety | V | store.test.ts verifies populated version zero migration, reversal and audit count. smoke.mjs restores snapshot into fresh process (local batch B1) |
-| A09 | Dependency lock, CI and full audit | P | RC2 clean local audit and strict install. Hosted evidence required on candidate SHA |
+| A09 | Dependency lock, CI and full audit | P | RC2 clean local audit and strict install. Run 115 passed full validation on 288f355; exact evidence required for future application revisions |
 | A10 | Generic original artwork and reduced motion | V | CatSprite/FoodSprite; run 92 |
 | A11 | No telemetry, no private data, single-pet scope | V | architecture and repository review |
 | E01 | Real HTTPS and LXC deployment acceptance | E | deployment.md; no deployment authorized |
