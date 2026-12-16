@@ -111,3 +111,25 @@ it('does not reuse a completeness projection computed inside an aborted transact
  })).toThrow('simulated interruption');
  expect(validMarks()).toEqual([]);
 });
+
+import {getProfile,saveProfile,ProfileConflict} from './profile';
+import {matchesPlan,type PlanContext} from '../domain/plan-context';
+it('remembers a profile-only revision and refuses stale settings without changing the plan',()=>{
+ const now=new Date('2024-03-10T09:59:00Z');
+ const initial=getProfile(),first=currentPlan(now);
+ const changed=saveProfile({...initial,name:'Synthetic tablet'});
+ const second=currentPlan(now);
+ expect(second.profileRevision).toBe(changed.revision);
+ expect(second.id).not.toBe(first.id);
+ expect(second.revision).toBe(first.revision);
+ expect(()=>saveProfile({...initial,name:'Stale draft'})).toThrow(ProfileConflict);
+ expect(getProfile()).toEqual(changed);
+ expect(currentPlan(now)).toEqual(second);
+});
+it('never marks a preview recorded under a different planning context',()=>{
+ const context:PlanContext={revision:2,profileRevision:3,zone,day:'2024-03-10',elapsedMeals:['breakfast']};
+ expect(matchesPlan(context,{...context})).toBe(true);
+ for(const change of [{revision:3},{profileRevision:4},{day:'2024-03-11'},{zone:'UTC'},{elapsedMeals:[]},{elapsedMeals:['lunch' as const]}]){
+  expect(matchesPlan(context,{...context,...change})).toBe(false);
+ }
+});

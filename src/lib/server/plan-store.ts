@@ -7,7 +7,7 @@ import {dryCarryover,dailyHistory} from '#lib/domain/history';
 import {plan,type PlanResult} from '#lib/domain/planner';
 import {elapsedAt} from '#lib/domain/meal-windows';
 import type {Meal} from '#lib/domain/nutrition';
-export type PlanSnapshot={preference?:ReturnType<typeof getProfile>['preference'];inputKey?:string;previousId?:string;id:string;day:string;createdAt:string;revision:number;zone:string;elapsedMeals:Meal[];foodVersions:Record<string,string>;target:ReturnType<typeof getProfile>['target'];treatLimit:number;result:PlanResult};
+export type PlanSnapshot={profileRevision?:number;preference?:ReturnType<typeof getProfile>['preference'];inputKey?:string;previousId?:string;id:string;day:string;createdAt:string;revision:number;zone:string;elapsedMeals:Meal[];foodVersions:Record<string,string>;target:ReturnType<typeof getProfile>['target'];treatLimit:number;result:PlanResult};
 export function planSnapshots(){return database().setting<PlanSnapshot[]>('plan-snapshots',[]);}
 const cache=new WeakMap<ReturnType<typeof database>,{key:string;snapshot:PlanSnapshot}>();
 // Compute the key, consult history and publish under the same SQLite lock.
@@ -28,11 +28,11 @@ function planAt(now:Date){
  const records=Object.values(ledger.records),served=records.filter(r=>localDay(r.servedAt,profile.zone)===day),history=dailyHistory(records,validMarks(ledger),profile.zone,day,7);
  const foodVersions=Object.fromEntries(Object.entries(profile.foods).map(([key,p])=>[key,p.id]));
  const inputs={carryover:dryCarryover(records,profile.zone,day),preference:profile.preference,foods:profile.foods,target:profile.target?.source?profile.target:null,history,day,treatLimit:profile.treatLimit,served,elapsedMeals};
- const inputKey=createHash('sha256').update(JSON.stringify({algorithm:4,zone:profile.zone,revision:ledger.revision,windows:profile.mealWindows,inputs})).digest('hex');
+ const inputKey=createHash('sha256').update(JSON.stringify({algorithm:5,profileRevision:profile.revision,zone:profile.zone,revision:ledger.revision,windows:profile.mealWindows,inputs})).digest('hex');
  const snapshots=planSnapshots(),prior=snapshots.at(-1);if(prior?.inputKey===inputKey){cache.set(db,{key:before,snapshot:prior});return prior;}
  const previous=snapshots.findLast(s=>s.day===day&&s.zone===profile.zone&&s.result.feasible);
  const id=createHash("sha256").update(inputKey+(previous?.id??"")).digest("hex");
- const snapshot:PlanSnapshot={preference:profile.preference,inputKey,previousId:previous?.id,id,day,createdAt:now.toISOString(),revision:ledger.revision,zone:profile.zone,elapsedMeals,foodVersions,target:profile.target,treatLimit:profile.treatLimit,result:plan({...inputs,previous:previous?.result.items})};
+ const snapshot:PlanSnapshot={profileRevision:profile.revision,preference:profile.preference,inputKey,previousId:previous?.id,id,day,createdAt:now.toISOString(),revision:ledger.revision,zone:profile.zone,elapsedMeals,foodVersions,target:profile.target,treatLimit:profile.treatLimit,result:plan({...inputs,previous:previous?.result.items})};
  db.setSetting('plan-snapshots',[...snapshots,snapshot]);
  cache.set(db,{key:key(),snapshot});
  return snapshot;

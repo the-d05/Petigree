@@ -1,3 +1,4 @@
+import {markCareChanged} from './care-version';
 import {options} from '../domain/observation';
 import {z} from 'zod';
 import {database} from './db';
@@ -28,4 +29,4 @@ function saveCare(record:CareRecord,acknowledged:string|null){
    normalized(r.title)===normalized(record.title)&&Math.abs(Date.parse(r.at)-Date.parse(record.at))<=86400000);
   if(match&&match.id!==acknowledged)throw new DuplicateMedication(match);
  }
- const next=[...records,record];database().setSetting('care',next);return careRecords();}
+ const next=[...records,record];database().setSetting('care',next);markCareChanged();return careRecords();}

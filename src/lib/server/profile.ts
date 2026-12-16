@@ -16,18 +16,24 @@ export const initialProfile:Profile={revision:0,name:'My pet',zone:'America/New_
 export function getProfile():Profile{return profileSchema.parse(database().setting('profile',initialProfile));}
 export class ProfileConflict extends Error {}
 export function saveProfile(input:unknown):Profile{
- const next=profileSchema.parse(input),old=getProfile();
- if(next.revision!==old.revision)throw new ProfileConflict();
- next.revision++;
- if(next.target&&!next.target.source)throw Error('Nutritional reference requires provenance');
- for(const c of categories){
-  const a=old.foods[c],b=next.foods[c];
-  const {id:oldId,...oldValues}=a,{id:newId,...newValues}=b;
-  b.id=JSON.stringify(oldValues)===JSON.stringify(newValues)?oldId:crypto.randomUUID();
- }
- const catalog=productHistory();
- for(const p of [...Object.values(old.foods),...Object.values(next.foods)])if(!catalog.some(v=>v.product.id===p.id))catalog.push({product:p,recordedAt:new Date().toISOString()});
- database().setSettings([['product-history',catalog],['profile',next]]);return next;
+ const next=profileSchema.parse(input);
+ const db=database();
+ return db.transaction(()=>{
+  const old=getProfile();
+  if(next.revision!==old.revision)throw new ProfileConflict();
+  next.revision++;
+  if(next.target&&!next.target.source)throw Error('Nutritional reference requires provenance');
+  for(const c of categories){
+   const a=old.foods[c],b=next.foods[c];
+   const {id:oldId,...oldValues}=a,{id:newId,...newValues}=b;
+   b.id=JSON.stringify(oldValues)===JSON.stringify(newValues)?oldId:crypto.randomUUID();
+  }
+  const catalog=productHistory();
+  for(const p of [...Object.values(old.foods),...Object.values(next.foods)])if(!catalog.some(v=>v.product.id===p.id))catalog.push({product:p,recordedAt:new Date().toISOString()});
+  db.setSetting('product-history',catalog);
+  db.setSetting('profile',next);
+  return next;
+ });
 }
 
 export function productHistory(){return database().setting<{product:Profile['foods'][typeof categories[number]];recordedAt:string}[]>('product-history',[]);}

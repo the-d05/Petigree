@@ -7,6 +7,9 @@
  let savingCare=$state(false);
  import {defaultWindows,scheduledMeals,elapsedAt,type MealWindows} from '#lib/domain/meal-windows';
  import {diary} from '#lib/domain/diary';
+ import JournalSummary from '#lib/components/JournalSummary.svelte';
+ import {servingHistory,historyPage} from '#lib/domain/journal';
+ let servingDate=$state(''),requestedPage=$state(0);
  let diaryDate=$state('');
  import {onMount} from 'svelte';
  import FoodSprite from '#lib/components/FoodSprite.svelte';
@@ -25,13 +28,19 @@
  let queued=$state(0), blocked=$state(false);
  let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
  let confirmed:Ledger=emptyLedger();
- let profileRevision=0,draftRevision=0;
+ import {matchesPlan,type RecordedPlan} from '#lib/domain/plan-context';
+ let profileRevision=$state(0),draftRevision=$state(0);
  import type {Preference} from '#lib/domain/planner';
  let preference=$state<Preference>({}),draftPreference=$state<Preference>({});
  type OfflineProfile={preference?:Preference;revision?:number;foods:Record<Category,Product>;zone:string;name:string;target:{min:number;max:number;source?:string}|null;treatLimit:number;mealWindows?:MealWindows};
  let trustedDevice=$state(false),offline=$state(false),snapshotExpiry=0;
  async function cacheFeeding(enable=false){if(!trustedDevice||!snapshotExpiry||snapshotExpiry<=Date.now())return;await saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:JSON.parse(JSON.stringify(confirmed)),completeDays:[...completeDays],expires:snapshotExpiry},enable);}
- function applyProfile(profile:OfflineProfile){preference=profile.preference??{};profileRevision=profile.revision??0;mealWindows=profile.mealWindows??defaultWindows;foods=profile.foods;zone=profile.zone;petName=profile.name;savedTarget=profile.target;targetSource=profile.target?.source??'';savedLimit=profile.treatLimit;minEnergy=profile.target?.min;maxEnergy=profile.target?.max;treatLimit=profile.treatLimit;}
+ function applyProfile(profile:OfflineProfile){
+  savedPlan=null;
+  preference=profile.preference??{};profileRevision=profile.revision??0;
+  mealWindows=profile.mealWindows??defaultWindows;foods=profile.foods;
+  zone=profile.zone;petName=profile.name;savedTarget=profile.target;savedLimit=profile.treatLimit;
+ }
  async function enableOffline(){try{if(offline||!ready||blocked)return;await refresh();if(offline||!ready||blocked)return;trustedDevice=true;snapshotExpiry=Date.now()+12*60*60*1000;await cacheFeeding(true);}catch(e){trustedDevice=false;error=String(e);}}
  async function disableOffline(){trustedDevice=false;snapshotExpiry=0;await clearSnapshot();}
  function preview(base:Ledger,request:Pending){if(base.generation!==request.generation)throw new SyncConflict('Feeding history was reset');return request.action?execute(base,request.action,request.eventId,request.at,request.expected):reverseEvent(base,request.reverse!,request.eventId,request.at,request.expected);}
@@ -69,13 +78,31 @@
  let care=$state<Care[]>([]);
  type Attachment={id:string;careId:string;name:string;size:number};
  let attachments=$state<Attachment[]>([]);
+ let careVersion='',careEpoch=0;
+ async function applyCare(response:Response,epoch:number){
+  if(response.status===401){await expiredSession();return;}
+  if(!response.ok)throw Error('Unable to refresh care history');
+  const snapshot:{version:string;care:Care[];attachments:Attachment[]}=await response.json();
+  if(epoch!==careEpoch)return;
+  careVersion=snapshot.version;care=snapshot.care;attachments=snapshot.attachments;
+  if(attachmentCare&&!care.some(r=>r.id===attachmentCare)){attachmentCare='';attachmentFiles=undefined;}
+  if(deleting&&!attachments.some(a=>a.id===deleting)){deleting=null;deleteReason='';}
+ }
+ async function syncCare(version:string|null){
+  if(!version||version===careVersion||savingCare||uploading)return;
+  const epoch=++careEpoch;
+  const response=await fetch('/api/care?view=journal');
+  await applyCare(response,epoch);
+ }
+
  let deleting=$state<string|null>(null),deleteReason=$state('');
- async function removeDocument(id:string){try{const res=await fetch('/api/attachments/'+id,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:deleteReason})});if(!res.ok)throw Error('Deletion rejected');await loadAttachments();deleting=null;deleteReason='';}catch(e){error=String(e);}}
+ async function removeDocument(id:string){careEpoch++;try{const res=await fetch('/api/attachments/'+id,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({reason:deleteReason})});if(!res.ok)throw Error('Deletion rejected');await loadAttachments();deleting=null;deleteReason='';}catch(e){error=String(e);}}
  let attachmentCare=$state(''),attachmentFiles=$state<FileList|undefined>(undefined),uploading=$state(false);
- async function loadAttachments(){const res=await fetch('/api/attachments');if(res.ok)attachments=await res.json();}
- async function uploadAttachment(){const file=attachmentFiles?.[0];if(!file||!attachmentCare||uploading)return;uploading=true;try{const body=new FormData();body.set('careId',attachmentCare);body.set('file',file);const res=await fetch('/api/attachments',{method:'POST',body});if(!res.ok)throw Error('Attachment rejected');attachments=await res.json();attachmentFiles=undefined;}catch(e){error=String(e);}finally{uploading=false;}}
+ async function loadAttachments(){const res=await fetch('/api/attachments');if(res.ok){attachments=await res.json();careEpoch++;}}
+ async function uploadAttachment(){const file=attachmentFiles?.[0];if(!file||!attachmentCare||uploading)return;uploading=true;careEpoch++;try{const body=new FormData();body.set('careId',attachmentCare);body.set('file',file);const res=await fetch('/api/attachments',{method:'POST',body});if(!res.ok)throw Error('Attachment rejected');attachments=await res.json();attachmentFiles=undefined;}catch(e){error=String(e);}finally{uploading=false;}}
 
  let correction=$state<Care|null>(null),correctionReason=$state('');
+ let staleCorrection=$derived(!!correction&&!care.some(entry=>entry.id===correction?.id));
  function editCare(r:Care){observation={...r.observation};correction=r;correctionReason='';careKind=r.kind;careTitle=r.title;careNotes=r.notes;careValue=String(r.weightKg??r.bcs??'');repeatDays=r.repeatDays;careDue=r.dueAt?careMinute(r.dueAt,zone):'';}
  function clearCare(){observation={};correction=null;correctionReason='';careTitle='';careNotes='';careValue='';careDue='';repeatDays=undefined;}
  let repeatDays=$state<number|undefined>(undefined);
@@ -89,14 +116,40 @@
  let elapsedMeals=$derived(elapsedAt(localMinute,mealWindows));
  let foods:Record<Category,Product>=$state(Object.fromEntries(categories.map(category=>[category,{id:category+'-unconfigured',category,kcalPerServing:null,adequacy:'unknown',verified:false,name:foodLabels[category],source:'',servingUnit:category==='chase'?'piece':category==='dry'?'1/8 cup':'serving'}])) as Record<Category,Product>);
  let records=$derived(Object.values(ledger.records));
+ let historyRows=$derived(servingHistory(records,zone,servingDate));
+ let visibleHistory=$derived(historyPage(historyRows,requestedPage));
  let openDry=$derived(records.filter(r=>r.food.category==='dry'&&!r.finalizedAt));
  let today=$derived(records.filter(r=>localDay(r.servedAt,zone)===day));
  let totals=$derived(summarize(today));
  let carryover=$derived(day?dryCarryover(records,zone,day):[]);
  let priorDry=$derived(summarize(carryover));
- let savedPlan=$state<{id:string;revision:number;createdAt:string;day:string;zone:string;result:ReturnType<typeof plan>}|null>(null);
- async function recordPlan(){if(offline||queued||!ready)return;try{const res=await fetch('/api/plan',{method:'POST'});if(res.ok)savedPlan=await res.json();}catch{/* local preview remains available */}}
- let recommendation=$derived(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals}):null);
+ let savedPlan=$state.raw<RecordedPlan|null>(null);
+ let recordedPlan=$derived(savedPlan&&!offline&&!queued&&!blocked&&matchesPlan(savedPlan,{
+  day,zone,revision:ledger.revision,profileRevision,elapsedMeals
+ })?savedPlan:null);
+ async function recordPlan(){
+  if(offline||queued||!ready||blocked)return;
+  try{
+   const res=await fetch('/api/plan',{method:'POST'});
+   if(res.status===401){await expiredSession();return;}
+   if(!res.ok){savedPlan=null;return;}
+   const snapshot:RecordedPlan=await res.json();
+   if(snapshot.profileRevision>profileRevision){
+    savedPlan=null;
+    const response=await fetch('/api/profile');
+    if(response.status===401){await expiredSession();return;}
+    if(!response.ok)throw Error('Unable to refresh household settings');
+    const profile:OfflineProfile=await response.json();
+    if((profile.revision??0)>profileRevision){
+     // Draft fields are separate. Never replace edits in an open form.
+     applyProfile(profile);updateClock();completeDays=[];
+     await loadHistory();await cacheFeeding();
+    }
+   }
+   if(snapshot.profileRevision===profileRevision)savedPlan=snapshot;
+  }catch{savedPlan=null;error='Unable to refresh the plan. Check the connection and household settings.';}
+ }
+ let recommendation=$derived(recordedPlan?.result??(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,completeDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals}):null));
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -134,16 +187,48 @@
   if(!res.ok)return;
   const dates=await res.json() as string[];
   if(dates.length!==completeDays.length||dates.some((date,i)=>date!==completeDays[i])){
-   completeDays=dates;
+   completeDays=dates;savedPlan=null;
    if(ready)await cacheFeeding();
   }
  }
- async function loadHistory(){await updateHistory(await fetch('/api/history'));}
+ async function loadHistory(){
+  const response=await fetch('/api/history');
+  await updateHistory(response);
+  if(response.ok){
+   try{await syncCare(response.headers.get('x-petigree-care-version'));}
+   catch{error='Care history may be out of date. Reconnect before relying on reminders.';}
+  }
+ }
  async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');await updateHistory(res);}catch(e){error=String(e);}}
- async function loadSettings(){try{const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;if(!ready&&confirmed.revision===0)confirmed=cached.ledger;}const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(p.status===401||c.status===401){await disableOffline();location.replace('/login');return;}if(!p.ok||!c.ok)throw Error('Unable to load settings');applyProfile(await p.json());care=await c.json();await loadAttachments();await loadHistory();await refresh();ready=day!=='';await cacheFeeding();}catch(e){const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;offline=true;applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;const requests=await pending();queued=requests.length;try{project(requests);ready=true;}catch{blocked=true;ledger=confirmed;ready=true;}updateClock();}else error=String(e);}}
- function openTab(name:string){if(name==='Settings'&&tab!=='Settings'){draftPreference={...preference};draftRevision=profileRevision;draftName=petName;draftZone=zone;draftWindows=JSON.parse(JSON.stringify(mealWindows));draftFoods=JSON.parse(JSON.stringify(foods));targetSource=savedTarget?.source??'';minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}tab=name;}
- async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:draftRevision,preference:draftPreference,name:draftName,zone:draftZone,foods:draftFoods,mealWindows:draftWindows,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy,source:targetSource}:null,treatLimit})});if(res.status===409)throw Error('Settings changed on another device. Reload before editing again.');if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
- async function addCare(){if(savingCare)return;savingCare=true;try{const entry={id:crypto.randomUUID(),kind:careKind,...(careKind==='observation'?{observation}:{}),at:correction?.at??new Date().toISOString(),...(correction?{supersedes:correction.id,correctionReason}:{}),title:careTitle,notes:careNotes,dueAt:careDue?(correction?.dueAt&&careDue===careMinute(correction.dueAt,zone)?correction.dueAt:dueInstant(careDue,zone)):null,...(repeatDays!==undefined?{repeatDays}:{}),...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};
+ async function loadSettings(){
+  try{
+   const cached=await readSnapshot<OfflineProfile>();
+   if(cached){
+    trustedDevice=true;snapshotExpiry=cached.expires;
+    if(!ready&&confirmed.revision===0)confirmed=cached.ledger;
+   }
+   const epoch=++careEpoch;
+   const [profileResponse,careResponse]=await Promise.all([fetch('/api/profile'),fetch('/api/care?view=journal')]);
+   if(profileResponse.status===401||careResponse.status===401){await expiredSession();return;}
+   if(!profileResponse.ok||!careResponse.ok)throw Error('Unable to load settings');
+   applyProfile(await profileResponse.json());
+   await applyCare(careResponse,epoch);
+   await loadHistory();await refresh();
+   ready=day!=='';
+   await cacheFeeding();
+  }catch(e){
+   const cached=await readSnapshot<OfflineProfile>();
+   if(!cached){error=String(e);return;}
+   trustedDevice=true;snapshotExpiry=cached.expires;offline=true;
+   applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;
+   try{project(await pending());}catch{blocked=true;ledger=confirmed;}
+   ready=true;updateClock();
+  }
+ }
+ function resetDraft(){draftPreference={...preference};draftRevision=profileRevision;draftName=petName;draftZone=zone;draftWindows=JSON.parse(JSON.stringify(mealWindows));draftFoods=JSON.parse(JSON.stringify(foods));targetSource=savedTarget?.source??'';minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}
+ function openTab(name:string){if(name==='Settings'&&tab!=='Settings')resetDraft();tab=name;}
+ async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:draftRevision,preference:draftPreference,name:draftName,zone:draftZone,foods:draftFoods,mealWindows:draftWindows,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy,source:targetSource}:null,treatLimit})});if(res.status===409){await recordPlan();if(draftRevision===profileRevision)error='Settings changed. Reconnect before saving.';return;}if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
+ async function addCare(){if(savingCare||staleCorrection)return;savingCare=true;careEpoch++;try{const entry={id:crypto.randomUUID(),kind:careKind,...(careKind==='observation'?{observation}:{}),at:correction?.at??new Date().toISOString(),...(correction?{supersedes:correction.id,correctionReason}:{}),title:careTitle,notes:careNotes,dueAt:careDue?(correction?.dueAt&&careDue===careMinute(correction.dueAt,zone)?correction.dueAt:dueInstant(careDue,zone)):null,...(repeatDays!==undefined?{repeatDays}:{}),...(careKind==='weight'?{weightKg:Number(careValue)}:careKind==='bcs'?{bcs:Number(careValue)}:{})};
   const send=(ack='')=>fetch('/api/care',{method:'POST',headers:{'content-type':'application/json',...(ack?{'X-Confirm-Record':ack}:{})},body:JSON.stringify(entry)});
   let res=await send();
   if(res.status===409){
@@ -152,7 +237,7 @@
    res=await send(prior.id);
   }
   if(!res.ok)throw Error(res.status===409?'A newer record exists. Review before saving again.':'Invalid care entry');
-  care=await res.json();clearCare();
+  care=await res.json();careEpoch++;clearCare();
  }catch(e){error=String(e);}finally{savingCare=false;}}
  function completeRecurring(r:Care){
   if(!r.repeatDays||!r.dueAt)return;
@@ -277,7 +362,7 @@
  {#if tab==='Feeding'}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{(totals.outstanding+priorDry.outstanding).toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount+priorDry.unknownEnergyCount} unknown-energy servings</p>
  {#if carryover.length}<p>Available includes {priorDry.outstanding.toFixed(1)} known kcal of dry food carried over from earlier days.{priorDry.unknownEnergyCount?' Some carryover energy is unknown.':''}</p>{/if}</section>
- {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if savedPlan&&savedPlan.revision===ledger.revision}<small>Recorded plan: {new Date(savedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
+ {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if recordedPlan}<small>Recorded plan: {new Date(recordedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
  {#each meals as meal}
  <section><h2>{names[meal]}</h2>{#if meal!=='bonus'}<small>{mealWindows[meal].start} to {mealWindows[meal].end}</small>{/if}<div class="foods">
  {#each allowedCategories[meal] as category}
@@ -306,12 +391,26 @@
  {:else}<p>No entries recorded for this date.</p>{/each}
  </section>
  {#each reviewPrompts(care) as prompt}<p>{prompt}</p>{/each}
- <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section><section><h2>Feeding history</h2><button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>{#each [...records].sort((a,b)=>b.servedAt.localeCompare(a.servedAt)) as r}<p><button disabled={!ready||busy||blocked} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave}
+ <JournalSummary {care} {day} {zone} {offline}/>
+ <section><h2>Nutrition trends</h2><label>Past log date<input type="date" bind:value={historyDay}/></label><button disabled={!historyDay||historyDay>=day} onclick={()=>markDay(true)}>Mark complete</button><button disabled={!completeDays.includes(historyDay)} onclick={()=>markDay(false)}>Clear completeness</button><small>Mark only days with complete feeding records. Unknown or assumed consumption is excluded from reliable trends.</small>{#each trends as t}<p>{describePeriod(t)}</p>{/each}</section>
+ <section><h2>Feeding history</h2>
+ <label>Serving date <input type="date" value={servingDate} onchange={e=>{servingDate=e.currentTarget.value;requestedPage=0;}}/></label>
+ {#if servingDate}<button onclick={()=>{servingDate='';requestedPage=0;}}>Show all dates</button>{/if}
+ <small>Serving times use {zone}. Reverse and redo apply to the latest change across all dates.</small>
+ <button disabled={busy||blocked||!undoTarget(ledger)} onclick={()=>void mutate(undefined,undoTarget(ledger))}>Reverse latest change</button><button disabled={busy||blocked||!redoTarget(ledger)} onclick={()=>void mutate(undefined,redoTarget(ledger))}>Redo change</button>
+ {#if visibleHistory.last>0}
+  <div class="history-pages">
+   <button disabled={!visibleHistory.index} onclick={()=>requestedPage=visibleHistory.index-1}>Newer</button>
+   <span role="status">{visibleHistory.start+1} to {visibleHistory.start+visibleHistory.items.length} of {historyRows.length}</span>
+   <button disabled={visibleHistory.index===visibleHistory.last} onclick={()=>requestedPage=visibleHistory.index+1}>Older</button>
+  </div>
+ {/if}
+ {#each visibleHistory.items as r (r.id)}<p><button disabled={!ready||busy||blocked} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave}
  oncontextmenu={e=>e.preventDefault()} onclick={e=>{if(e.detail&&suppress){suppress=false;return;}keyboardAdjust(r);}}>
- {r.finalizedAt?'Finalized · Hold to correct or activate for options · ':''}{new Date(r.servedAt).toLocaleString()} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{/each}</section>
+ {r.finalizedAt?'Finalized · Hold to correct or activate for options · ':''}{new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})} · {foodLabels[r.food.category]} · {r.consumed===null?'unknown':r.consumed+' / '+r.offered}</button></p>{:else}<p>No servings recorded for this selection.</p>{/each}</section>
  {:else if tab==='Care'}
  <section><h2>Upcoming care</h2>{#each [...care].filter(r=>r.dueAt&& !care.some(n=>n.id!==r.id&&n.kind===r.kind&&n.title===r.title&&Date.parse(n.at)>Date.parse(r.at))).sort((a,b)=>(a.dueAt??'').localeCompare(b.dueAt??'')) as r}<p><strong>{r.title}</strong><small>{r.dueAt&&Date.parse(r.dueAt)<Date.now()?'Overdue':'Due'} · {r.dueAt?new Date(r.dueAt).toLocaleString(undefined,{timeZone:zone}):''}</small>{#if r.repeatDays}<small>Repeats every {r.repeatDays} days</small><button onclick={()=>completeRecurring(r)}>Prepare next completed occurrence</button>{/if}</p>{:else}<p>No scheduled care entries.</p>{/each}</section>
- <section><h2>Care history</h2>{#each [...care].sort((a,b)=>b.at.localeCompare(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString()} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#each observationLines(r.observation) as detail}<small>{detail}</small>{/each}{#if r.correctionReason}<small>Corrected: {r.correctionReason}</small>{/if}<button onclick={()=>editCare(r)}>Correct record</button>{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
+ <section><h2>Care history</h2>{#each [...care].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)) as r}<p><strong>{r.title}</strong><small>{new Date(r.at).toLocaleString(undefined,{timeZone:zone})} · {r.kind}{r.weightKg?' · '+r.weightKg+' kg':''}{r.bcs?' · BCS '+r.bcs+'/9':''}</small>{r.notes}{#each observationLines(r.observation) as detail}<small>{detail}</small>{/each}{#if r.correctionReason}<small>Corrected: {r.correctionReason}</small>{/if}<button onclick={()=>editCare(r)}>Correct record</button>{#if r.dueAt}<small>Due {new Date(r.dueAt).toLocaleString()}</small>{/if}</p>{/each}</section>
  <section><h2>Private care documents</h2>{#each attachments as a}<p><a href={'/api/attachments/'+a.id}>{a.name}</a><small>{care.find(r=>r.id===a.careId)?.title??'Historical care record'} · {Math.ceil(a.size/1024)} KiB</small><button onclick={()=>{deleting=a.id;deleteReason='';}}>Delete document</button>{#if deleting===a.id}<label>Deletion reason<input bind:value={deleteReason} maxlength="1000"/></label><small>Removes the active copy. Existing backups may retain it.</small><button disabled={!deleteReason.trim()} onclick={()=>void removeDocument(a.id)}>Confirm deletion</button><button onclick={()=>{deleting=null;}}>Cancel</button>{/if}</p>{:else}<p>No documents attached.</p>{/each}<form onsubmit={e=>{e.preventDefault();void uploadAttachment();}}><label>Care record<select required bind:value={attachmentCare}><option value="">Choose record</option>{#each care as r}<option value={r.id}>{r.title} · {new Date(r.at).toLocaleDateString()}</option>{/each}</select></label><label>Document (PDF, PNG, JPEG; up to 5 MiB)<input type="file" accept=".pdf,.png,.jpg,.jpeg" bind:files={attachmentFiles} required/></label><button type="submit" disabled={uploading||!attachmentCare||!attachmentFiles?.length}>Upload document</button></form></section>
  <section><h2>{correction?'Correct care record':'Record care'}</h2>{#if careKind==='medication'}<p>Record only an actual administration. Use the prescribed instructions for reminders. Review the next due date before saving. Corrections change the log only.</p>{/if}<form onsubmit={e=>{e.preventDefault();void addCare();}}><label>Type<select bind:value={careKind} disabled={correction!==null}>{#each ['grooming','weight','bcs','medication','vaccination','vet','observation'] as kind}<option value={kind}>{kind}</option>{/each}</select></label><label>Title<input required bind:value={careTitle}/></label>{#if careKind==='weight'||careKind==='bcs'}<label>{careKind==='weight'?'Weight (kg)':'Body condition (1–9)'}<input required inputmode="decimal" bind:value={careValue}/></label>{/if}{#if careKind==='observation'}
  <fieldset><legend>Optional observations</legend>
@@ -321,8 +420,13 @@
  {#each options[key] as choice}<option value={choice}>{choice}</option>{/each}</select></label>
  {/each}
  <label>Estimated moisture from food (mL, excludes drinking water)<input type="number" min="0" step="any" bind:value={observation.foodWaterMl}/></label>
- </fieldset>{/if}<label>Notes<textarea bind:value={careNotes}></textarea></label><label>Next due in {zone} (optional)<input type="datetime-local" bind:value={careDue}/></label><label>Repeat interval in days (optional)<input type="number" min="1" max="3650" step="1" bind:value={repeatDays}/></label>{#if correction}<label>Correction reason<input required bind:value={correctionReason}/></label><button type="button" onclick={clearCare}>Cancel correction</button>{/if}<button type="submit" disabled={savingCare}>{correction?'Save correction':'Record'}</button></form></section>
- {:else if draftFoods}<section><h2>Settings</h2><form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><details class="settings-block"><summary>Meal windows</summary><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset></details><details class="settings-block"><summary>Nutrition and planning</summary><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label></fieldset><fieldset><legend>Planning preferences</legend>
+ </fieldset>{/if}<label>Notes<textarea bind:value={careNotes}></textarea></label><label>Next due in {zone} (optional)<input type="datetime-local" bind:value={careDue}/></label><label>Repeat interval in days (optional)<input type="number" min="1" max="3650" step="1" bind:value={repeatDays}/></label>{#if correction}<label>Correction reason<input required bind:value={correctionReason}/></label><button type="button" onclick={clearCare}>Cancel correction</button>{/if}{#if staleCorrection}<p role="alert">This record was corrected or removed on another device. Cancel this correction and review the latest care history.</p>{/if}<button type="submit" disabled={savingCare||staleCorrection}>{correction?'Save correction':'Record'}</button></form></section>
+ {:else if draftFoods}<section><h2>Settings</h2>
+ {#if draftRevision!==profileRevision}
+  <p role="status">Household settings changed on another device. Your draft is still here. Review your edits before loading the latest settings.</p>
+  <button onclick={resetDraft}>Discard draft and load latest settings</button>
+ {/if}
+ <form onsubmit={e=>{e.preventDefault();void saveSettings();}}><label>Pet name<input required bind:value={draftName}/></label><label>Timezone<input required bind:value={draftZone}/></label><details class="settings-block"><summary>Meal windows</summary><fieldset><legend>Meal windows</legend><small>Informational only; logging is always available.</small>{#each scheduledMeals as meal}<label>{names[meal]} start<input type="time" required bind:value={draftWindows[meal].start}/></label><label>{names[meal]} end<input type="time" required bind:value={draftWindows[meal].end}/></label>{/each}</fieldset></details><details class="settings-block"><summary>Nutrition and planning</summary><fieldset><legend>Owner/veterinarian established daily energy reference</legend><small>Leave blank to disable numerical planning.</small><label>Minimum kcal<input type="number" min="1" bind:value={minEnergy}/></label><label>Maximum kcal<input type="number" min="1" bind:value={maxEnergy}/></label><label>Reference source (owner or veterinarian, date and rationale)<input bind:value={targetSource} maxlength="1000"/></label></fieldset><fieldset><legend>Planning preferences</legend>
  <small>Optional. These choices do not change the reference range. Clear preferred energy when disabling planning.</small>
  <label>Preferred daily kcal<input type="number" step="any" min={minEnergy??1} max={maxEnergy} bind:value={draftPreference.kcal}/></label>
  <label>Preferred food for moisture at equal energy<select bind:value={draftPreference.moistureChoice}><option value={undefined}>No preference</option><option value="pate">Paté</option><option value="lickable">Licky</option></select></label>
@@ -330,7 +434,7 @@
  <label>Daily treat planning limit<input type="number" min="2" max="50" bind:value={treatLimit}/></label></fieldset></details>
  {#each categories as category}
  <details class="settings-block"><summary>{foodLabels[category]} · {draftFoods[category].verified?'Verified':'Review label'}</summary>
- <fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset></details>{/each}<button type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
+ <fieldset><legend>{foodLabels[category]}</legend><label>Product name<input required bind:value={draftFoods[category].name} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label>Serving unit<input required bind:value={draftFoods[category].servingUnit} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><ProductDetails bind:food={draftFoods[category]}/><label>Energy per unit (kcal)<input readonly={!!draftFoods[category].sampleCount&&!!draftFoods[category].kcalPerKg} type="number" min="0" step="any" value={draftFoods[category].kcalPerServing??''} oninput={e=>{if(!draftFoods)return;draftFoods[category].kcalPerServing=e.currentTarget.value===''?null:Number(e.currentTarget.value);draftFoods[category].verified=false;}}/></label><label>Adequacy<select bind:value={draftFoods[category].adequacy} onchange={()=>{if(draftFoods)draftFoods[category].verified=false;}}><option value="unknown">Unknown</option><option value="complete">Complete</option><option value="supplemental">Supplemental</option></select></label><label>Source<input bind:value={draftFoods[category].source} oninput={()=>{if(draftFoods)draftFoods[category].verified=false;}}/></label><label><input type="checkbox" bind:checked={draftFoods[category].verified}/> Verified against label</label></fieldset></details>{/each}<button disabled={draftRevision!==profileRevision} type="submit">Save settings</button></form><p><a href="/api/export">Export records (JSON)</a> · <a href="/api/export/csv">Export feeding (CSV)</a> · <a href="/report">Printable care report</a> · <a href="/report/emergency">Emergency summary</a></p><button disabled={busy||queued>0} onclick={async()=>{if((await pending()).length)return;const res=await fetch('/api/session/logout',{method:'POST'});if(res.ok){await disableOffline();location.replace('/login');}}}>Sign out</button><small>Sync pending entries before signing out.</small><h3>Offline restart on this device</h3><small>Opt in only on a trusted private tablet. A local copy of feeding history and product settings is readable without network authentication for up to 12 hours. Care documents and credentials are not stored.</small>{#if trustedDevice}<button onclick={()=>void disableOffline()}>Remove local feeding copy</button>{:else}<button disabled={offline||!ready} onclick={()=>void enableOffline()}>Enable offline restart</button>{/if}</section>
  <FeedingRetention unavailable={offline||!ready||queued>0||blocked} afterDelete={async()=>{await disableOffline();savedPlan=null;completeDays=[];await refresh();await loadHistory();}}/>
  <Retention {zone} afterDelete={()=>{clearCare();care=[];attachments=[];attachmentCare='';attachmentFiles=undefined;deleting=null;deleteReason='';void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
@@ -346,6 +450,7 @@
 {/if}
 <style>
  .settings-block{border:1px solid #667d89;border-radius:8px;background:#24313f;padding:0 10px}
+ .history-pages{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0;flex-wrap:wrap}
  .settings-block>summary{padding:14px 0;cursor:pointer;color:#ffda9a;font-weight:600}
  .settings-block[open]{padding-bottom:10px}
 

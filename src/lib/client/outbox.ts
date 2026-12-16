@@ -82,9 +82,22 @@ export function readSnapshot<P>(){
 export function mayRefresh(current:OfflineSnapshot<unknown>|undefined,next:OfflineSnapshot<unknown>,enable:boolean){
  return next.expires>Date.now()&&(enable||!!current&&current.expires===next.expires&&current.ledger.generation===next.ledger.generation&&current.ledger.revision<=next.ledger.revision);
 }
-export function saveSnapshot<P>(value:OfflineSnapshot<P>,enable=false){
+// Ledger and profile can advance independently on different tabs. Protect both
+// revision counters, and never carry an attestation across a mismatched pair.
+type CachedProfile={revision?:number};
+export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P>|undefined,next:OfflineSnapshot<P>,enable=false){
+ if(!current||enable)return mayRefresh(current,next,enable)?next:undefined;
+ if(current.expires!==next.expires||current.expires<=Date.now()||current.ledger.generation!==next.ledger.generation)return;
+ const olderLedger=next.ledger.revision<current.ledger.revision;
+ const profileDelta=(next.profile.revision??0)-(current.profile.revision??0);
+ if(olderLedger)return profileDelta>0?{...current,profile:next.profile,completeDays:[]}:undefined;
+ if(profileDelta<0)return next.ledger.revision>current.ledger.revision?{...next,profile:current.profile,completeDays:[]}:undefined;
+ return next;
+}
+export function saveSnapshot<P extends CachedProfile>(value:OfflineSnapshot<P>,enable=false){
  return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{
-  if(mayRefresh(current as OfflineSnapshot<P>|undefined,value,enable))store.put(value,'feeding');
+  const merged=mergeSnapshot(current as OfflineSnapshot<P>|undefined,value,enable);
+  if(merged)store.put(merged,'feeding');
  });
 }
 export async function clearSnapshot(){await transact('readwrite',s=>s.delete('feeding'),'snapshot');}

@@ -6,7 +6,8 @@ import {localDay,previousDays} from '#lib/domain/calendar';
 import {z} from 'zod';
 const schema=z.object({day:z.string(),complete:z.boolean()}).strict();
 import {marks,validMarks} from '#lib/server/completeness';
-export const GET:RequestHandler=()=>json(validMarks());
+import {careVersion} from '#lib/server/care-version';
+export const GET:RequestHandler=()=>json(validMarks(),{headers:{'x-petigree-care-version':careVersion()}});
 export const POST:RequestHandler=async({request})=>{
  try{
  const {day,complete}=schema.parse(await request.json());

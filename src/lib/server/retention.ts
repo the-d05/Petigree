@@ -1,3 +1,4 @@
+import {markCareChanged} from './care-version';
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {database} from './db';
 import type {Ledger} from '#lib/domain/feeding';
@@ -52,6 +53,7 @@ export function removeCare(id:string|undefined,token:string,session:string){
   const {ids,care,files,linked,preview}=selection(id,stamp,session);
   if(!ids.size||!timingSafeEqual(Buffer.from(token),Buffer.from(preview.token)))return false;
   const deletedAt=new Date(now).toISOString();
+  markCareChanged();
   db.setSetting('care',care.filter(r=>!ids.has(r.id)));
   db.setSetting('attachments',files.filter(f=>!ids.has(f.careId)));
   db.setSetting('attachment-deletions',[...attachmentDeletionAudit(),

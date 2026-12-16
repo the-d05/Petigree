@@ -94,3 +94,18 @@ it('detects queue additions, removals and changed same-ID payloads before a revi
  expect(sameReviewed([{...request,reverse:'different'},second],[request,second])).toBe(false);
  expect(sameReviewed([{...request,expected:2},second],[request,second])).toBe(false);
 });
+
+import {mergeSnapshot} from './outbox';
+it('preserves newer settings and acknowledged servings from separate tabs without crossing the trust boundary',()=>{
+ const common={completeDays:['2026-01-01'],expires:Date.now()+5000};
+ const newerProfile={...common,ledger:emptyLedger(),profile:{revision:3}};
+ const newerLedger={...common,ledger:{...emptyLedger(),revision:1},profile:{revision:2}};
+ const merged={...newerLedger,profile:newerProfile.profile,completeDays:[]};
+ expect(mergeSnapshot(newerLedger,newerProfile)).toEqual(merged);
+ expect(mergeSnapshot(newerProfile,newerLedger)).toEqual(merged);
+ expect(mergeSnapshot(merged,newerProfile)).toBeUndefined();
+ expect(mergeSnapshot(merged,newerLedger)).toBeUndefined();
+ expect(mergeSnapshot(undefined,newerProfile)).toBeUndefined();
+ expect(mergeSnapshot(newerLedger,{...newerProfile,expires:common.expires+1})).toBeUndefined();
+ expect(mergeSnapshot(newerLedger,{...newerProfile,ledger:{...emptyLedger(),generation:'reset'}})).toBeUndefined();
+});

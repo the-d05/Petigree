@@ -1,3 +1,4 @@
+import {markCareChanged} from './care-version';
 import {randomUUID,createHash} from 'node:crypto';
 import {database} from './db';
 import {careAudit} from './care';
@@ -12,21 +13,31 @@ export async function addAttachment(careId:string,file:File){
  const bytes=Buffer.from(await file.arrayBuffer());
  const mime=bytes.subarray(0,5).toString()==='%PDF-'?'application/pdf':bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes.subarray(0,3).equals(Buffer.from([255,216,255]))?'image/jpeg':null;
  if(!mime)throw Error('Only PDF, PNG and JPEG files are accepted');
- // The parent could have been deleted while the upload was being read.
- if(!careAudit().some(r=>r.id===careId))throw Error('Unknown care record');
- const entries=all();
- if(entries.reduce((n,a)=>n+a.size,0)+bytes.length>50*1024*1024)throw Error('Attachment storage limit exceeded');
  const name=file.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,180)||'attachment';
  const record={id:randomUUID(),careId,name,mime,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),data:bytes.toString('base64'),receivedAt:new Date().toISOString()};
- database().setSetting('attachments',[...entries,record]);
- return attachmentList();
+ return database().transaction(()=>{
+  // The parent could have been deleted while the upload was being read.
+  if(!careAudit().some(r=>r.id===careId))throw Error('Unknown care record');
+  const entries=all();
+  if(entries.reduce((n,a)=>n+a.size,0)+bytes.length>50*1024*1024)throw Error('Attachment storage limit exceeded');
+  database().setSetting('attachments',[...entries,record]);
+  markCareChanged();
+  return attachmentList();
+ });
 }
 
 type Deletion={id:string;deletedAt:string;reason:string};
 export function attachmentDeletionAudit(){return database().setting<Deletion[]>('attachment-deletions',[]);}
 export function deleteAttachment(id:string,reason:string){
- const entries=all();
- if(!entries.some(a=>a.id===id))return false;
- const normalized=reason.trim();if(!normalized||normalized.length>1000)throw Error('Deletion reason required');
- database().setSettings([['attachment-deletions',[...attachmentDeletionAudit(),{id,deletedAt:new Date().toISOString(),reason:normalized}]],['attachments',entries.filter(a=>a.id!==id)]]);return true;
+ const normalized=reason.trim();
+ if(!normalized||normalized.length>1000)throw Error('Deletion reason required');
+ const db=database();
+ return db.transaction(()=>{
+  const entries=all();
+  if(!entries.some(a=>a.id===id))return false;
+  db.setSetting('attachment-deletions',[...attachmentDeletionAudit(),{id,deletedAt:new Date().toISOString(),reason:normalized}]);
+  db.setSetting('attachments',entries.filter(a=>a.id!==id));
+  markCareChanged();
+  return true;
+ });
 }

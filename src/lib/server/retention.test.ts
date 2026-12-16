@@ -115,3 +115,28 @@ it('rejects delayed corrections and case-variant replays after removal',()=>{
  expect(()=>addCare({...entry(),supersedes:correction.id,correctionReason:'delayed'})).toThrow('no longer active');
  expect(careAudit()).toEqual([]);
 });
+
+import {careVersion} from './care-version';
+import {deleteAttachment} from './attachments';
+it('changes the journal marker only on committed changes to records and documents',async()=>{
+ const a=entry();
+ expect(careVersion()).toBe('initial');
+ addCare(a);
+ const created=careVersion();
+ addCare(a);
+ expect(careVersion()).toBe(created);
+ const [attachment]=await addAttachment(a.id,file());
+ const uploaded=careVersion();
+ expect(uploaded).not.toEqual(created);
+ expect(deleteAttachment(attachment.id,'fixture')).toBe(true);
+ const removed=careVersion();
+ expect(removed).not.toEqual(uploaded);
+ expect(deleteAttachment(attachment.id,'repeat')).toBe(false);
+ expect(careVersion()).toEqual(removed);
+ const b={...entry(),supersedes:a.id,correctionReason:'Synthetic replacement'};
+ addCare(b);
+ const corrected=careVersion();
+ expect(corrected).not.toBe(removed);
+ expect(removeCare(b.id,preview(b.id,'session').token,'session')).toBe(true);
+ expect(careVersion()).not.toBe(corrected);
+});

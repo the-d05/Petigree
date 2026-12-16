@@ -22,7 +22,8 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
-      - run: node scripts/smoke.mjs
+      - name: Compare clean packages and smoke test production dependencies
+        run: bash scripts/verify-package.sh
       - name: Synthetic HTTPS deployment regression
         id: tls
         run: node scripts/https-smoke.mjs

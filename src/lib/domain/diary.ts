@@ -13,7 +13,7 @@ function describe(r:FoodRecord|null){
 
 export function diary(ledger:Ledger,care:readonly CareItem[],zone:string,day:string){
  const revisions=new Map(ledger.events.map(e=>[e.id,e.revision]));
- const entries=ledger.events.map(e=>({
+ const entries=ledger.events.filter(e=>localDay(e.at,zone)===day).map(e=>({
   at:e.at,revision:e.revision,
   title:'Feeding #'+e.revision+(e.reverses?' · reversal of #'+revisions.get(e.reverses):''),
   details:e.changes.map(({before,after})=>{
@@ -21,7 +21,7 @@ export function diary(ledger:Ledger,care:readonly CareItem[],zone:string,day:str
    return foodLabels[record.food.category]+' · '+record.meal+' · '+describe(before)+' → '+describe(after);
   })
  }));
- for(const item of care)entries.push({at:item.at,revision:0,title:item.kind+(item.supersedes?' · corrected':''),details:[item.title,...observationLines(item.observation)]});
- return entries.filter(e=>localDay(e.at,zone)===day)
+ for(const item of care)if(localDay(item.at,zone)===day)entries.push({at:item.at,revision:0,title:item.kind+(item.supersedes?' · corrected':''),details:[item.title,...observationLines(item.observation)]});
+ return entries
   .sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.revision-b.revision);
 }
