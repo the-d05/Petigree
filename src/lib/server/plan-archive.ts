@@ -49,6 +49,20 @@ export class PlanArchive {
  ids(){
   return this.db.prepare("SELECT json_extract(body,'$.id') AS id FROM plan_archive ORDER BY seq").all().map(row=>String(row.id));
  }
+ // Collect validated, ordered chunks for export without retaining all parsed
+ // snapshots or creating a second serialized copy of the entire archive.
+ exportParts(){
+  const parts:string[]=[];
+  let buffer='[';
+  for(const row of this.db.prepare('SELECT body FROM plan_archive ORDER BY seq').iterate()){
+   decode(row);
+   if(parts.length||buffer.length>1)buffer+=',';
+   buffer+=String(row.body);
+   if(buffer.length>=262144){parts.push(buffer);buffer='';}
+  }
+  parts.push(buffer+']');
+  return parts;
+ }
  all(){
   return this.db.prepare('SELECT body FROM plan_archive ORDER BY seq').all().map(row=>decode(row)!);
  }

@@ -1,0 +1,300 @@
+{
+  "planArchive": {
+    "schema1": [
+      {
+        "years": 1,
+        "events": 3650,
+        "marks": 12,
+        "care": 52,
+        "dbBytes": 12521472,
+        "plans": 3650,
+        "archiveBytes": 4233592,
+        "startupMs": 306.2,
+        "full": {
+          "firstMs": 221.4,
+          "medianMs": 123.2,
+          "bytes": 4309418
+        },
+        "idle": {
+          "firstMs": 18,
+          "medianMs": 3,
+          "bytes": 0
+        },
+        "raceMs": 111.5,
+        "ackBytes": 974,
+        "oneChange": {
+          "firstMs": 3.9,
+          "medianMs": 3.5,
+          "bytes": 974
+        },
+        "peakBeforeHistoryKiB": 95276,
+        "historyMs": 86.7,
+        "plan": {
+          "firstMs": 121,
+          "medianMs": 4.3,
+          "bytes": 1220
+        },
+        "peakKiB": 122236,
+        "plansAfter": 3651
+      },
+      {
+        "years": 5,
+        "events": 18260,
+        "marks": 60,
+        "care": 260,
+        "dbBytes": 62787584,
+        "plans": 18260,
+        "archiveBytes": 21192123,
+        "startupMs": 300.1,
+        "full": {
+          "firstMs": 179.8,
+          "medianMs": 154,
+          "bytes": 21571421
+        },
+        "idle": {
+          "firstMs": 59,
+          "medianMs": 4.3,
+          "bytes": 0
+        },
+        "raceMs": 347.9,
+        "ackBytes": 977,
+        "oneChange": {
+          "firstMs": 1.7,
+          "medianMs": 1.5,
+          "bytes": 977
+        },
+        "peakBeforeHistoryKiB": 225148,
+        "historyMs": 220.4,
+        "plan": {
+          "firstMs": 1012.3,
+          "medianMs": 8.2,
+          "bytes": 1221
+        },
+        "peakKiB": 358844,
+        "plansAfter": 18261
+      },
+      {
+        "years": 10,
+        "events": 36530,
+        "marks": 120,
+        "care": 521,
+        "dbBytes": 125902848,
+        "plans": 36530,
+        "archiveBytes": 42407459,
+        "startupMs": 340.2,
+        "full": {
+          "firstMs": 435.6,
+          "medianMs": 292.6,
+          "bytes": 43165778
+        },
+        "idle": {
+          "firstMs": 179.9,
+          "medianMs": 2,
+          "bytes": 0
+        },
+        "raceMs": 890.2,
+        "ackBytes": 977,
+        "oneChange": {
+          "firstMs": 8.6,
+          "medianMs": 3.4,
+          "bytes": 977
+        },
+        "peakBeforeHistoryKiB": 295412,
+        "historyMs": 758.3,
+        "plan": {
+          "firstMs": 1798.6,
+          "medianMs": 58.2,
+          "bytes": 1221
+        },
+        "peakKiB": 526976,
+        "plansAfter": 36531
+      }
+    ],
+    "schema2": [
+      {
+        "years": 1,
+        "events": 3650,
+        "marks": 12,
+        "care": 52,
+        "dbBytes": 13438976,
+        "plans": 3650,
+        "archiveBytes": 4233592,
+        "startupMs": 148,
+        "full": {
+          "firstMs": 93,
+          "medianMs": 47.8,
+          "bytes": 4309418
+        },
+        "idle": {
+          "firstMs": 27.1,
+          "medianMs": 1.7,
+          "bytes": 0
+        },
+        "raceMs": 103,
+        "ackBytes": 974,
+        "oneChange": {
+          "firstMs": 2.1,
+          "medianMs": 2.1,
+          "bytes": 974
+        },
+        "peakBeforeHistoryKiB": 95508,
+        "historyMs": 42.5,
+        "plan": {
+          "firstMs": 40.7,
+          "medianMs": 2.6,
+          "bytes": 1220
+        },
+        "peakKiB": 114180,
+        "plansAfter": 3651
+      },
+      {
+        "years": 5,
+        "events": 18260,
+        "marks": 60,
+        "care": 260,
+        "dbBytes": 67354624,
+        "plans": 18260,
+        "archiveBytes": 21192123,
+        "startupMs": 258.6,
+        "full": {
+          "firstMs": 222.8,
+          "medianMs": 174.2,
+          "bytes": 21571421
+        },
+        "idle": {
+          "firstMs": 64,
+          "medianMs": 1.7,
+          "bytes": 0
+        },
+        "raceMs": 408.1,
+        "ackBytes": 977,
+        "oneChange": {
+          "firstMs": 1.8,
+          "medianMs": 1.1,
+          "bytes": 977
+        },
+        "peakBeforeHistoryKiB": 224456,
+        "historyMs": 161.2,
+        "plan": {
+          "firstMs": 296.6,
+          "medianMs": 2.8,
+          "bytes": 1221
+        },
+        "peakKiB": 290196,
+        "plansAfter": 18261
+      },
+      {
+        "years": 10,
+        "events": 36530,
+        "marks": 120,
+        "care": 521,
+        "dbBytes": 135036928,
+        "plans": 36530,
+        "archiveBytes": 42407459,
+        "startupMs": 396.5,
+        "full": {
+          "firstMs": 278.7,
+          "medianMs": 278.7,
+          "bytes": 43165778
+        },
+        "idle": {
+          "firstMs": 99,
+          "medianMs": 2.7,
+          "bytes": 0
+        },
+        "raceMs": 732,
+        "ackBytes": 977,
+        "oneChange": {
+          "firstMs": 2.5,
+          "medianMs": 1.2,
+          "bytes": 977
+        },
+        "peakBeforeHistoryKiB": 295308,
+        "historyMs": 436.8,
+        "plan": {
+          "firstMs": 540.6,
+          "medianMs": 3.1,
+          "bytes": 1221
+        },
+        "peakKiB": 380932,
+        "plansAfter": 36531
+      }
+    ]
+  },
+  "chromium": [
+    {
+      "years": 1,
+      "events": 3650,
+      "engine": "141.0.7390.37",
+      "coldMs": 519,
+      "journalMs": 149,
+      "nextPageMs": 67,
+      "trustMs": 142,
+      "localOfferMs": 135,
+      "offlineReloadMs": 134,
+      "storageBytes": 1059193,
+      "usedHeapBytes": 18257316,
+      "reconnectMs": 350
+    },
+    {
+      "years": 5,
+      "events": 18260,
+      "engine": "141.0.7390.37",
+      "coldMs": 1503,
+      "journalMs": 200,
+      "nextPageMs": 67,
+      "trustMs": 280,
+      "localOfferMs": 192,
+      "offlineReloadMs": 317,
+      "storageBytes": 2612479,
+      "usedHeapBytes": 50960652,
+      "reconnectMs": 1958
+    },
+    {
+      "years": 10,
+      "events": 36530,
+      "engine": "141.0.7390.37",
+      "coldMs": 2763,
+      "journalMs": 300,
+      "nextPageMs": 67,
+      "trustMs": 683,
+      "localOfferMs": 296,
+      "offlineReloadMs": 433,
+      "storageBytes": 4555389,
+      "usedHeapBytes": 105519944,
+      "reconnectMs": 2647
+    }
+  ],
+  "documents": {
+    "baseline": {
+      "events": 36530,
+      "documentBytes": 52428800,
+      "journalMs": [
+        384,
+        447,
+        291,
+        160,
+        115
+      ],
+      "journalPeakKiB": 577532,
+      "exportBytes": 155658436,
+      "exportMs": 2035,
+      "exportPeakKiB": 857420
+    },
+    "streamed": {
+      "events": 36530,
+      "documentBytes": 52428800,
+      "journalMs": [
+        355,
+        4,
+        4,
+        4,
+        4
+      ],
+      "journalPeakKiB": 201808,
+      "exportBytes": 155658436,
+      "exportMs": 1128,
+      "exportPeakKiB": 564492
+    }
+  }
+}

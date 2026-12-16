@@ -1,6 +1,6 @@
 # Plan archive and offline browser longevity
 
-Synthetic Linux measurements on Node 24.24.0. Each duration is one observation on a shared runner unless indicated. These are development measurements, with no household data or live infrastructure. Compare the [service study](longevity.md) and [correction replay](replay-benchmark.md) for different workloads.
+[Raw measurements](scale-results.json) cover these runs on Linux. Synthetic measurements on Node 24.24.0. Each duration is one observation on a shared runner unless indicated. These are development measurements, with no household data or live infrastructure. Compare the [service study](longevity.md) and [correction replay](replay-benchmark.md) for different workloads.
 
 ## Archived plans
 
@@ -31,3 +31,22 @@ Run `node scripts/browser-longevity.mjs` after building and installing the pinne
 Chromium 141.0.7390.37. The ten-year history contains 36,530 feeding events and 521 care observations. The heap sample is neither peak memory nor total browser memory. In a preliminary run with redundant trusted-copy reads and writes, reload took 1,000 ms and reconnect took 4,915 ms. A reconnect now keeps its confirmed cursor and skips saving unchanged profile data. The failure path still reads the current trust record after checking for session denial. Times vary with runner load. These samples cannot establish a latency guarantee.
 
 Full cold transfer, complete ledger rewrites per committed group, large documents, competing tabs on a memory-constrained tablet, device eviction and real storage failure remain limits. The fixture does not establish that a physical tablet or unprivileged container meets the household's performance expectations.
+
+## Documents at the storage limit
+
+The [document benchmark](../scripts/document-longevity.mjs) combines ten years of feeding, care and archived plans with ten synthetic PDF-like payloads of 5 MiB each. These deterministic byte buffers test storage and transfer only. They are not clinical records or valid rendered documents. Run `node scripts/document-longevity.mjs` after building with locked dependencies. For the earlier service, copy that runner to an isolated checkout of [196af4f](https://github.com/the-d05/Petigree/commit/196af4f0d4bb03ee253a63b5f01f34cec686cebb).
+
+| Observation | 196af4f | Metadata reuse and streamed JSON |
+| --- | ---: | ---: |
+| First Journal request, ms | 384 | 355 |
+| Next four requests, ms | 447, 291, 160, 115 | 4, 4, 4, 4 |
+| Peak service memory through Journal, KiB | 577,532 | 201,808 |
+| Full export, ms | 2,035 | 1,128 |
+| Peak service memory through export, KiB | 857,420 | 564,492 |
+| Export bytes | 155,658,436 | 155,658,436 |
+
+The third request follows a new care entry. Each response must list metadata only and the export must contain exactly 36,530 plans, the expected ledger revision and every attachment byte. The service peak comes from Linux VmHWM, excluding the separate client. These single runs share hardware with other processes. An equal byte count does not imply identical timestamps or field order.
+
+The [attachment list](../src/lib/server/attachments.ts) retains metadata only, invalidates on document writes, rollbacks and external database commits, and returns independent copies. Retention confirmation rechecks that list under the write lock. The [export](../src/lib/server/household-export.ts) captures one SQLite read snapshot for all fields, releases the database transaction before transmission and encodes the response in chunks. Version 8 fields and array order are preserved. [Tests](../src/lib/server/household-export.test.ts) exercise concurrent database changes, cache invalidation, canceled downloads, malformed stored JSON and Unicode chunk boundaries.
+
+Cold metadata reads, document changes and individual downloads still read the shared attachment array. The export holds serialized sections in memory before transmission. Memory for concurrent large exports and real LXC limits needs staging evidence. No device or container sizing decision follows from this run.

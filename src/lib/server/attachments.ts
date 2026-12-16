@@ -4,7 +4,18 @@ import {database} from './db';
 import {careAudit} from './care';
 type Attachment={id:string;careId:string;name:string;mime:string;size:number;sha256:string;data:string;receivedAt:string};
 function all(){return database().setting<Attachment[]>('attachments',[]);}
-export function attachmentList(){return all().map(({data,...metadata})=>metadata);}
+type Metadata=Omit<Attachment,'data'>;
+const lists=new WeakMap<ReturnType<typeof database>,{version:string;items:Metadata[]}>();
+// Cache metadata only. Never retain attachment payloads on behalf of a list.
+export function attachmentList(){
+ const db=database(),version=db.settingVersion('attachments');
+ let cached=lists.get(db);
+ if(cached?.version!==version){
+  cached={version,items:all().map(({data,...metadata})=>metadata)};
+  lists.set(db,cached);
+ }
+ return cached.items.map(item=>({...item}));
+}
 export function attachmentArchive(){return all();}
 export function attachment(id:string){return all().find(a=>a.id===id);}
 export async function addAttachment(careId:string,file:File){

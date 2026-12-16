@@ -1,3 +1,9 @@
+# Document and export qualification, December 16, 2026
+
+[196af4f](https://github.com/the-d05/Petigree/commit/196af4f0d4bb03ee253a63b5f01f34cec686cebb) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49803813027). The next revision addresses measured document and export bottlenecks. Local validation passed 137 tests, type checking, build, production smoke and fresh-service restore. [Measurements and limits](plan-archive.md#documents-at-the-storage-limit) cover a ten-year ledger plus plans and 50 MiB of synthetic files.
+
+Use [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) to resolve A09.03 against the exact current revision. [Remaining gates](implementation-gates.md) are separate from CI. The [owner's artwork hold](product-baseline.md) remains effective. No changes to sprites or images are authorized before the final phase and receipt of reference photos.
+
 # Ordered plan archive and care isolation, December 16, 2026
 
 [5cf5cda](https://github.com/the-d05/Petigree/commit/5cf5cda9f00eb284008204e8cd6b11487636e1a1) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49749012818), including offline queue recovery and session denial on Chromium, Firefox and WebKit. The [owner decision](product-baseline.md) now defers all sprite and image design to the final phase after reference photos arrive. Existing generic art is unchanged by this increment.

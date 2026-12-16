@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,5cf5cda passed all three jobs in run 49749012818. Check the new SHA in Actions.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,196af4f passed all three jobs in run 49803813027. Resolve the replacement SHA against its own Actions result.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -167,3 +167,5 @@ N07.06,N07,Select the last feasible plan for the requested household day and zon
 A06.10,A06,Invalidate device access after a denied care write,private-request.ts,gap,Generic error until next refresh,tested,private-request.test.ts and household.mjs denied write on trusted device.
 A05.11,A05,Reopen and reconnect one local feeding after ten synthetic years,browser-longevity.mjs,gap,Long-history UI unmeasured,tested,plan-archive.md covers Chromium offline reload and exactly one added revision.
 A10.03,A10,Final sprite and image design follows owner reference photos,product-baseline.md,external,Owner decision,external,Design held until the last phase and receipt of reference photos. Existing generic art is temporary.
+C04.04,C04,Return only current attachment metadata after rollback or concurrent deletion,attachments.ts,gap,Repeated reads decoded all files,tested,household-export.test.ts and document-longevity.mjs cover invalidation and list isolation.
+C05.05,C05,Deliver an internally consistent JSON export while the database changes,household-export.ts,gap,Separate uncoordinated reads,tested,household-export.test.ts covers ordered plans and Unicode across chunks and document changes during delivery.

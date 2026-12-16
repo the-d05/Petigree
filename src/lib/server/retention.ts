@@ -3,7 +3,7 @@ import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {database} from './db';
 import type {Ledger} from '#lib/domain/feeding';
 import {careAudit} from './care';
-import {attachmentArchive,attachmentDeletionAudit} from './attachments';
+import {attachmentArchive,attachmentList,attachmentDeletionAudit} from './attachments';
 
 const key=randomBytes(32);
 export type Removal={deletedAt:string;ids:string[];attachments:number};
@@ -14,7 +14,7 @@ export function savePolicy(days:number|null,expected:number){const db=database()
 function selection(id:string|undefined,stamp:number,session:string){
  const {days,revision}=policy();
  const cutoff=!id&&days!==null?new Date(stamp-days*86400000).toISOString():null;
- const care=careAudit(),files=attachmentArchive();
+ const care=careAudit(),files=attachmentList();
  const byId=new Map(care.map(r=>[r.id,r]));
  const superseded=new Set(care.map(r=>r.supersedes));
  const active=care.filter(r=>!superseded.has(r.id));
@@ -35,9 +35,9 @@ function selection(id:string|undefined,stamp:number,session:string){
  const linked=files.filter(f=>ids.has(f.careId));
  // Bind confirmation to the exact preview and authenticated session. Restarts invalidate it.
  const tag=createHmac('sha256',key).update(JSON.stringify([
-  stamp,session,id,days,revision,care,files.map(({data,...metadata})=>metadata)
+  stamp,session,id,days,revision,care,files
  ])).digest('hex');
- return {care,files,ids,linked,preview:{token:stamp+'.'+tag,cutoff,records:ids.size,attachments:linked.length,entries,documents:linked.map(f=>f.name)}};
+ return {care,ids,linked,preview:{token:stamp+'.'+tag,cutoff,records:ids.size,attachments:linked.length,entries,documents:linked.map(f=>f.name)}};
 }
 
 export function preview(id:string|undefined,session:string){
@@ -50,12 +50,12 @@ export function removeCare(id:string|undefined,token:string,session:string){
  if(stamp>now||now-stamp>300000)return false;
  const db=database();
  return db.transaction(()=>{
-  const {ids,care,files,linked,preview}=selection(id,stamp,session);
+  const {ids,care,linked,preview}=selection(id,stamp,session);
   if(!ids.size||!timingSafeEqual(Buffer.from(token),Buffer.from(preview.token)))return false;
   const deletedAt=new Date(now).toISOString();
   markCareChanged();
   db.setSetting('care',care.filter(r=>!ids.has(r.id)));
-  db.setSetting('attachments',files.filter(f=>!ids.has(f.careId)));
+  if(linked.length)db.setSetting('attachments',attachmentArchive().filter(f=>!ids.has(f.careId)));
   db.setSetting('attachment-deletions',[...attachmentDeletionAudit(),
    ...linked.map(f=>({id:f.id,deletedAt,reason:'Care record removal'}))]);
   db.setSetting('care-removals',[...removals(),{ids:[...ids],deletedAt,attachments:linked.length}]);

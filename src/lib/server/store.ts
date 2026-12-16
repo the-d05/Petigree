@@ -11,6 +11,13 @@ export class Store {
  private db: DatabaseSync;
  readonly plans:PlanArchive;
  private rollbackEpoch=0;
+ private settingWrites=new Map<string,number>();
+ // Metadata may survive unrelated local writes. A rollback or any external
+ // commit must invalidate it, even if an in-flight transaction populated it.
+ settingVersion(key:string){
+  const external=this.db.prepare('PRAGMA data_version').get()!.data_version;
+  return [this.rollbackEpoch,external,this.settingWrites.get(key)??0].join(':');
+ }
  constructor(path: string) {
   if(path!==':memory:') mkdirSync(dirname(path),{recursive:true,mode:0o700});
   this.db=new DatabaseSync(path);
@@ -115,9 +122,18 @@ export class Store {
  }
  setSetting(key:string,value:unknown){
   this.db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET body=excluded.body').run(key,JSON.stringify(value));
+  this.settingWrites.set(key,(this.settingWrites.get(key)??0)+1);
  }
- transaction<T>(work:()=>T):T {
-  this.db.exec('BEGIN IMMEDIATE');
+ // Capture multi-table exports under one snapshot. Never keep a transaction
+ // open while the downstream client reads the response.
+ exportBodies(){
+  const ledger=this.db.prepare('SELECT body,json_valid(body) AS valid FROM ledger_state WHERE id=1').get();
+  const files=this.db.prepare("SELECT body,json_valid(body) AS valid FROM settings WHERE key='attachments'").get();
+  if(!ledger?.valid||(files&&!files.valid))throw Error('Invalid stored export data');
+  return {ledger:String(ledger.body),attachments:files?String(files.body):'[]'};
+ }
+ transaction<T>(work:()=>T,mode:'write'|'read'='write'):T {
+  this.db.exec(mode==='write'?'BEGIN IMMEDIATE':'BEGIN');
   try{
    const result=work();
    this.db.exec('COMMIT');
@@ -125,7 +141,7 @@ export class Store {
   }catch(error){this.rollbackEpoch++;this.db.exec('ROLLBACK');throw error;}
  }
  setSettings(entries:ReadonlyArray<readonly [string,unknown]>){
-  this.db.exec('BEGIN IMMEDIATE');try{for(const [key,value] of entries)this.setSetting(key,value);this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}
+  this.transaction(()=>{for(const [key,value] of entries)this.setSetting(key,value);});
  }
  close(){this.db.close();}
 }
