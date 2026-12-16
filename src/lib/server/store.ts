@@ -1,10 +1,10 @@
 import {initializeDatabase} from './database';
-import {maxDelta,type Cursor,type Delta} from '../domain/sync';
+import {maxBatch,includesCursor,maxDelta,type Cursor,type Delta} from '../domain/sync';
 import {randomUUID} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { emptyLedger, execute, reverseEvent, type Ledger, type Action } from '../domain/feeding';
+import { emptyLedger, execute, reverseEvent, type Ledger, feedingSequence, type FeedingRequest } from '../domain/feeding';
 
 export class Store {
  private db: DatabaseSync;
@@ -53,26 +53,42 @@ export class Store {
   const state=JSON.parse(this.snapshotJson()) as Ledger;
   return {...state,records:Object.assign(Object.create(null),state.records)};
  }
- mutate(request:{generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}):Ledger {
-  this.db.exec('BEGIN IMMEDIATE');
-  try {
-   // A previously committed ID must still reach the fingerprint check.
-   if(request.expected!==this.revision()&&!this.db.prepare('SELECT 1 FROM event_log WHERE event_id=?').get(request.eventId))
+ mutate(request:FeedingRequest,cursor?:Cursor):Ledger {
+  return this.mutateBatch([request],cursor);
+ }
+ mutateBatch(requests:readonly FeedingRequest[],cursor?:Cursor):Ledger {
+  if(!requests.length||requests.length>maxBatch||new Set(requests.map(r=>r.eventId)).size!==requests.length)
+   throw Error('Invalid feeding batch');
+  return this.transaction(()=>{
+   const first=requests[0];
+   if(first.expected!==this.revision()&&!this.db.prepare('SELECT 1 FROM event_log WHERE event_id=?').get(first.eventId))
     throw Error('Revision conflict');
    const prior=this.read();
-   if(request.generation!==prior.generation)throw Error('Feeding history generation conflict. Discard pre-reset pending entries.');
+   const divergent=cursor&&!includesCursor(prior,cursor);
    const received=new Date();
-   const captured=Date.parse(request.at);
-   if(!Number.isFinite(captured)||captured>received.getTime()+300_000) throw Error("Check device clock. Event time is invalid or more than five minutes ahead.");
-   if(Boolean(request.action)===Boolean(request.reverse)) throw new Error('Specify exactly one action');
-   const next=request.action?execute(prior,request.action,request.eventId,request.at,request.expected):reverseEvent(prior,request.reverse!,request.eventId,request.at,request.expected);
-   if(next!==prior){
-    const event=next.events.at(-1)!;
-    this.db.prepare('INSERT INTO event_log VALUES(?,?,?,?)').run(event.revision,event.id,received.toISOString(),JSON.stringify(event));
-    this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(next.revision,JSON.stringify(next));
+   const insert=this.db.prepare('INSERT INTO event_log VALUES(?,?,?,?)');
+   const sequence=requests.length>1?feedingSequence(prior):undefined;
+   let state=prior;
+   for(const request of requests){
+    if(request.generation!==prior.generation)throw Error('Feeding history generation conflict. Discard pre-reset pending entries.');
+    const captured=Date.parse(request.at);
+    if(!Number.isFinite(captured)||captured>received.getTime()+300_000)throw Error('Check device clock. Event time is invalid or more than five minutes ahead.');
+    if(Boolean(request.action)===Boolean(request.reverse))throw Error('Specify exactly one action');
+    let event;
+    if(sequence)event=sequence.append(request);
+    else{
+     state=request.action?execute(prior,request.action,request.eventId,request.at,request.expected):reverseEvent(prior,request.reverse!,request.eventId,request.at,request.expected);
+     if(state!==prior)event=state.events.at(-1);
+    }
+    // Identical retries are safe even after a lost response. Never extend a fork.
+    if(!event)continue;
+    if(divergent)throw Error('Feeding history cursor conflict');
+    insert.run(event.revision,event.id,received.toISOString(),JSON.stringify(event));
    }
-   this.db.exec('COMMIT');return next;
-  } catch(error){this.rollbackEpoch++;this.db.exec('ROLLBACK');throw error;}
+   if(sequence)state=sequence.finish();
+   if(state!==prior)this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(state.revision,JSON.stringify(state));
+   return state;
+  });
  }
  // The caller supplies a preview verifier, evaluated under the same write transaction.
  eraseFeedingHistory(verify:(prior:Ledger)=>boolean):boolean{

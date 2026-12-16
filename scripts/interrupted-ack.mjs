@@ -36,7 +36,7 @@ export async function interruptAcknowledgment(page){
   };
  });
  return async ack=>{
-  assert.equal(ack.revision,before.revision+1);
+  assert.equal(ack.revision,before.revision+2);
   await page.waitForFunction(()=>window.interruptedAck===true,null,{timeout:5000});
   await page.context().setOffline(true);
   assert.deepEqual(await stored(page),before,'Both local stores must roll back together');

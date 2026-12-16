@@ -48,6 +48,7 @@ export async function testSelectiveConflict(browser,origin,password){
   await local.setOffline(false);
   const review=page.getByRole('button',{name:'Review pending entries'});
   await review.waitFor({timeout:15000});
+  await page.getByText('Review required',{exact:true}).waitFor();
   await review.click();
   const region=page.getByRole('region',{name:'Review pending feeding records'});
   await region.getByRole('alert').filter({hasText:'Serving predates a later serving'}).waitFor();

@@ -1,5 +1,7 @@
 # Engineering maturity backlog
 
+Use the [independent release gates](implementation-gates.md) and [continuation prompt](continue.md). The latest [seven-day replay](replay-benchmark.md) isolates a competing reversal and preserves 84 valid entries. Initial review and grouped SQLite writes improved. Follow up on ten-year browser responsiveness, cold startup with a large trusted copy, cumulative plan and attachment storage and settings and care component boundaries. Keep host measurements separate from memory-backed synthetic storage.
+
 See [household synchronization](household-sync.md), [runtime packaging](runtime-package.md) and [longevity evidence](longevity.md). Check A09.03 against the exact application SHA in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation). Broader engineering and external gates remain open.
 
 1. A05.03 and A05.05: prior batch-only reconciliation did not prove selective conflict handling. New per-entry review passed mixed-conflict, canceled review, stale queue CAS, stale server revision, retained entry and generation-reset browser regression in [hosted run 115](https://github.com/the-d05/Petigree/actions/runs/49687423460), closing A05.03, A05.05 and A09.03 for application SHA 288f3554b44900b9969f5a582907129e7e1ca4b1. Reopen A09.03 on replacement application revisions.

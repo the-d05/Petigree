@@ -35,19 +35,19 @@ it('replays a reviewed offline batch without overwriting independent server reco
  const server=execute(emptyLedger(),action,'remote-event',request.at,0);
  const entries=[{eventId:'local',at:request.at,expected:0,action:{...action,id:'mine',food:{...action.food,category:'lickable' as const}}},{eventId:'second',at:request.at,expected:1,action:{type:'observe' as const,id:'mine',consumed:0.5}}];
  const preview=(base:typeof server,r:import('./outbox').Pending)=>execute(base,r.action!,r.eventId,r.at,r.expected);
- const next=restage(server,entries,preview);
+ const next=restage(server,entries);
  expect(next.map(r=>r.expected)).toEqual([1,2]);
  const result=next.reduce(preview,server);
  expect(result.records.remote).toEqual(server.records.remote);
  expect(result.records.mine.consumed).toEqual(0.5);
- expect(()=>restage(server,entries.slice(1),preview)).toThrow();
+ expect(()=>restage(server,entries.slice(1))).toThrow();
  expect(entries[0].expected).toBe(0);
 });
 
 it('cannot rebase pre-erasure requests onto a new generation even with matching revisions',()=>{
  const fresh={...emptyLedger(),generation:'new',revision:10};
  const old={...request,expected:10};
- expect(()=>restage(fresh,[old],()=>{throw Error('must not preview');})).toThrow('Feeding history was reset');
+ expect(()=>restage(fresh,[old])).toThrow('Feeding history was reset');
  const snapshot={ledger:fresh,profile:{},completeDays:[],expires:Date.now()+10000};
  expect(mayRefresh(snapshot,{...snapshot,ledger:{...fresh,generation:'old',revision:50}},false)).toBe(false);
 });
@@ -63,11 +63,11 @@ it('isolates a failed entry and its dependent correction from unrelated work',()
   {eventId:'independent',at:request.at,expected:2,action:{...action,id:'treat',food:{...action.food,category:'chase'},offered:3}}
  ];
  const preview=(base:typeof server,r:Pending)=>execute(base,r.action!,r.eventId,r.at,r.expected);
- const first=reviewPending(server,entries,[],preview);
+ const first=reviewPending(server,entries,[]);
  expect(first.rows.map(r=>r.status)).toEqual(['conflict','conflict','retry']);
  expect(first.unresolved).toBe(true);
- expect(reviewPending(server,entries,['old-offer'],preview).unresolved).toBe(true);
- const final=reviewPending(server,entries,['old-offer','dependent'],preview);
+ expect(reviewPending(server,entries,['old-offer']).unresolved).toBe(true);
+ const final=reviewPending(server,entries,['old-offer','dependent']);
  expect(final.rows.map(r=>r.status)).toEqual(['discard','discard','retry']);
  expect(final.unresolved).toBe(false);
  expect(final.next).toEqual([{...entries[2],expected:server.revision}]);
@@ -79,12 +79,11 @@ it('recognizes a lost acknowledgment without incrementing the next expected revi
  const action={type:'serve' as const,id:'a',petId:'default',meal:'breakfast' as const,food:{id:'v',category:'pate' as const,adequacy:'unknown' as const,kcalPerServing:null,verified:false},offered:1};
  const base=execute(emptyLedger(),action,'sent',request.at,0);
  const entries:Pending[]=[{eventId:'sent',at:request.at,expected:0,action},{eventId:'next',at:request.at,expected:1,action:{type:'observe',id:'a',consumed:0.5}}];
- const preview=(state:typeof base,r:Pending)=>execute(state,r.action!,r.eventId,r.at,r.expected);
- const review=reviewPending(base,entries,[],preview);
+ const review=reviewPending(base,entries,[]);
  expect(review.rows.map(r=>r.status)).toEqual(['acknowledged','retry']);
  expect(review.next).toEqual([entries[1]]);
  expect(review.unresolved).toBe(false);
- expect(reviewPending(base,[{...entries[0],action:{...action,offered:2}}],[],preview).unresolved).toBe(true);
+ expect(reviewPending(base,[{...entries[0],action:{...action,offered:2}}],[]).unresolved).toBe(true);
 });
 it('detects queue additions, removals and changed same-ID payloads before a review write',()=>{
  const second={...request,eventId:'b'};
@@ -135,4 +134,14 @@ it('does not remove a queued entry when an acknowledgment has the right ID but d
  const server=execute(emptyLedger(),action,request.eventId,request.at,0);
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json(server)));
  await expect(deliver(request)).rejects.toThrow('payload differs');
+});
+
+it('refuses divergent cached histories during acknowledgments and independent profile saves',()=>{
+ const action={type:'serve' as const,id:'a',petId:'default',meal:'breakfast' as const,offered:1,
+  food:{id:'v',category:'pate' as const,verified:true,adequacy:'complete' as const,kcalPerServing:30}};
+ const ledger=execute(emptyLedger(),action,'first',request.at);
+ const copy={profile:{zone:'UTC',revision:2},ledger,expires:Date.now()+5000,completeDays:[]};
+ const fork=execute(emptyLedger(),action,'fork',request.at);
+ expect(()=>advanceCopy(copy,fork)).toThrow(/differs/);
+ expect(()=>mergeSnapshot(copy,{...copy,ledger:fork})).toThrow(/differs/);
 });

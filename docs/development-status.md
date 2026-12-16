@@ -1,7 +1,5 @@
 # Development status
 
-First domain foundation increment. User-facing labels: Paté, Dry Food, Treats, Licky. Internal identifiers remain stable. Scope approved and frozen.
+Petigree is in engineering qualification on `development/domain-foundation`. The [product baseline](product-baseline.md) controls the scope. Current records are the [five gates](implementation-gates.md), [criterion matrix](acceptance.csv), [release evidence](release-candidate.md) and [remaining work](completion-backlog.md). The [continuation prompt](continue.md) preserves the branch and authorization boundaries across sessions.
 
-The feeding reducer is an initial pure TypeScript prototype, not the persistent API. Tests are authored but not executed. Remaining domain work: explicit replacement/removal and top-up reconciliation, nutrition uncertainty model, time-zone/day attribution, full per-serving toggle history and multi-event undo/redo, idempotent request fingerprinting, runtime validation, verified nutrition calculations and planner. Current chase entry assumes immediate consumption; separate offered/observed chase handling and correction semantics still need validation. No database, application shell or deployment yet. Do not use for real feeding decisions.
-
-The approved product baseline on main controls implementation.
+The branch contains a Svelte application, a Node service and a SQLite ledger. Use synthetic data only. Household use, private assets, installation, infrastructure changes and deployment require separate decisions.

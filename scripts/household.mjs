@@ -1,4 +1,6 @@
 import {launchBrowser} from './test-browser.mjs';
+import {checkQueuedReconnect} from './queued-reconnect.mjs';
+import {checkSessionRecovery} from './session-recovery.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -14,7 +16,7 @@ try{
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
  browser=await launchBrowser();
- const context=await browser.newContext({viewport:{width:800,height:1100}});
+ const context=await browser.newContext({viewport:{width:800,height:1100},serviceWorkers:'block'});
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);
@@ -182,8 +184,10 @@ try{
  await page.goto(origin+'/report');
  await page.getByText(/Estimated food moisture: 12 mL/).waitFor();
  assert(!((await page.locator('body').innerText()).includes('Estimated food moisture: 0 mL')));
+ await checkQueuedReconnect(page,origin);
+ await checkSessionRecovery(browser,origin,password);
  assert.deepEqual(errors,[]);
- console.log('Household calibration, product history, medication, observation correction and report passed');
+ console.log('Household calibration, product history, medication, observation correction, report, queued reconnect and session expiry passed');
 }finally{
  if(browser)await browser.close();
  child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});

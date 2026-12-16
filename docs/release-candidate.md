@@ -1,3 +1,9 @@
+# Engineering qualification, December 16, 2026
+
+[14eb4b3](https://github.com/the-d05/Petigree/commit/14eb4b3c38c434ff45fae6623e9261042f56fc7d) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49746865393). The revision introducing this entry adds [bounded replay, history divergence and session recovery](household-sync.md#review-and-replay-decisions), a collapsible recap, four synchronization states and [pixel art revisions](visual-standard.md).
+
+Local Node 24.24.0 validation passed 126 unit tests, type and worker checks, build, production smoke and restore, Chromium browser, household and visual workflows. The [ten-year correction study](replay-benchmark.md) exercised 43,836 existing events, a competing change, 84 retained requests and restart retry. Check this exact published SHA in [GitHub Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) for package reproducibility, security checks and the new Firefox and WebKit reconnection cases. [Five independent gates](implementation-gates.md) govern remaining work. No staging or live use is approved. Earlier entries follow for traceability.
+
 # Offline recovery and session changes, December 16, 2026
 
 The preceding [application revision c78a500](https://github.com/the-d05/Petigree/commit/c78a500a8cc83f600d1d6ddf65b8a53b71840ca8) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49745906492), including the compressed package comparison, production-only smoke, HTTPS regression, browser workflows and full dependency audit. Local Node 24.24.0 builds of that revision produced identical archives with SHA-256 `166c6eaf47ad5c1b64357ff6676a582064e3faee8ba817f12edcf4db2831e712`. Compare within one toolchain as described in [runtime packaging](runtime-package.md).

@@ -1,4 +1,8 @@
 <script lang="ts">
+ import FeedingRecap from '#lib/components/FeedingRecap.svelte';
+ import {feedingStatus} from '#lib/client/sync-status';
+ import {loadHousehold} from '#lib/client/household-load';
+ import {replay,withQueueLock} from '#lib/client/replay';
  import {containFocus,revealFocus} from '#lib/client/focus';
  import FeedingRetention from '#lib/components/FeedingRetention.svelte';
  import PendingReview from '#lib/components/PendingReview.svelte';
@@ -12,24 +16,26 @@
  let servingDate=$state(''),requestedPage=$state(0);
  let diaryDate=$state('');
  import {onMount} from 'svelte';
+ import {watchConnection} from '#lib/client/connection';
  import {deviceEvents,changeTrust} from '#lib/client/device-events';
  let device:ReturnType<typeof deviceEvents>|undefined;
  let endingSession=false;
  import FoodSprite from '#lib/components/FoodSprite.svelte';
  import CatSprite from '#lib/components/CatSprite.svelte';
- import {enqueue,pending,deliver,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
+ import {enqueue,pending,HistoryDiverged,checkHistory,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
  import {adjustRing,snapRing} from '#lib/domain/radial';
- import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
+ import {feedingSequence,emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '#lib/domain/nutrition';
  import {dryCarryover,dailyHistory,historyTrends,describePeriod} from '#lib/domain/history';
  import {plan} from '#lib/domain/planner';
  import {localDay} from '#lib/domain/calendar';
  import {unaffectedDays} from '#lib/domain/attestations';
- let ledger:Ledger=$state(emptyLedger());
+ let ledger:Ledger=$state.raw(emptyLedger());
  let tab=$state('Feeding');
  let error=$state('');
  let busy=$state(false);
- let queued=$state(0), blocked=$state(false);
+ let queued=$state(0), blocked=$state(false), recovery=$state(false), reconnecting=$state(false);
+ let syncError=$state('');
  let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
  let confirmed=$state.raw<Ledger>(emptyLedger());
  import {matchesPlan,type RecordedPlan} from '#lib/domain/plan-context';
@@ -85,7 +91,14 @@
  function preview(base:Ledger,request:Pending){if(base.generation!==request.generation)throw new SyncConflict('Feeding history was reset');return request.action?execute(base,request.action,request.eventId,request.at,request.expected):reverseEvent(base,request.reverse!,request.eventId,request.at,request.expected);}
  function project(requests:Pending[]){
   queued=requests.length;
-  try{ledger=requests.reduce(preview,confirmed);}
+  try{
+   if(requests.length<2)ledger=requests.reduce(preview,confirmed);
+   else{
+    const sequence=feedingSequence(confirmed);
+    for(const row of requests)sequence.append(row);
+    ledger=sequence.finish();
+   }
+  }
   catch{ledger=confirmed;blocked=true;throw new SyncConflict();}
  }
  function leaveSession(notify:boolean){
@@ -107,10 +120,16 @@
   confirmed=next;
  }
  async function drainQueue(requests:Pending[]){
-  for(const request of requests){
-   acceptLedger(await deliver(request,confirmed));
-   project(await pending());
-  }
+  if(!requests.length)return;
+  const unchanged=await replay(requests,confirmed,(next,left)=>{
+   acceptLedger(next);
+   queued=left;
+  });
+  if(!unchanged)await refresh();
+  else{ledger=confirmed;syncError='';}
+ }
+ function requireRecovery(e:HistoryDiverged){
+  recovery=true;blocked=true;pendingReview=null;syncError=e.message;
  }
  let historyDay=$state('');
  let zone=$state('America/New_York');
@@ -216,6 +235,7 @@
  let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
  let ready=$state(false);
+ let syncState=$derived(feedingStatus(ready,blocked,queued,offline,reconnecting));
  let heldCount=$state(0);
  const maxEighths=(r:FoodRecord)=>Math.max(0,Math.min(8,Math.floor(8*(r.offered-r.discarded)/r.offered+1e-9)));
  const initialEighths=(r:FoodRecord)=>Math.min(maxEighths(r),r.consumed===null?8:Math.round(8*r.consumed/r.offered));
@@ -225,17 +245,19 @@
    const base=confirmed,next=await pullLedger(base);
    if(base!==confirmed)return;
    offline=false;
-   if(next.revision<base.revision){blocked=true;error='Server history is older than this device. Review recovery before recording.';return;}
+   recovery=false;
    if(next.generation!==base.generation){
     ledger=next;completeDays=[];savedPlan=null;await disableOffline();
    }
    acceptLedger(next);updateClock();
    if(next!==base)await cacheFeeding();
    project(await pending());
+   if(!queued){blocked=false;syncError='';}
   }catch(e){
    if(e instanceof SessionExpired){await expiredSession();return;}
-   if(e instanceof SyncConflict){error='Pending records require review.';return;}
-   offline=true;error=String(e);
+   if(e instanceof HistoryDiverged){requireRecovery(e);return;}
+   if(e instanceof SyncConflict){syncError='Pending records require review.';return;}
+   offline=true;syncError=String(e);
   }
  }
  let trends=$derived(day?historyTrends(records,visibleDays,zone,day):[]);
@@ -265,15 +287,20 @@
     if(!ready&&confirmed.revision===0)confirmed=cached.ledger;
    }
    const epoch=++careEpoch;
-   const [profileResponse,careResponse]=await Promise.all([fetch('/api/profile'),fetch('/api/care?view=journal')]);
-   if(profileResponse.status===401||careResponse.status===401){await expiredSession();return;}
+   const [profileResponse,careResponse]=await loadHousehold();
+   if(endingSession)return;
    if(!profileResponse.ok||!careResponse.ok)throw Error('Unable to load settings');
    applyProfile(await profileResponse.json());
    await applyCare(careResponse,epoch);
-   await loadHistory();await refresh();
+   await loadHistory();
+   if(endingSession)return;
+   await refresh();
+   if(endingSession||recovery)return;
    ready=day!=='';
    await cacheFeeding();
   }catch(e){
+   if(e instanceof SessionExpired){await expiredSession();return;}
+   if(endingSession||recovery)return;
    const cached=await readSnapshot<OfflineProfile>();
    if(!cached){error=String(e);return;}
    trustedDevice=true;snapshotExpiry=cached.expires;offline=true;
@@ -302,25 +329,46 @@
   repeatDays=r.repeatDays;
   careDue=nextReminder(r.dueAt,r.repeatDays,zone);
  }
+ async function deliveryFailure(e:unknown){
+  if(e instanceof SessionExpired){await expiredSession();return;}
+  if(e instanceof HistoryDiverged){requireRecovery(e);return;}
+  if(e instanceof SyncConflict){
+   blocked=true;
+   syncError='Pending record conflicts with server history. Review individual entries before retrying or discarding.';
+   await refresh();
+   return;
+  }
+  offline=true;
+  syncError=queued?'Record pending; it has not been confirmed by the server.':String(e);
+ }
  async function flush(){
- if(busy||held||armedPointer!==undefined||pendingReview)return;
- busy=true;
- try{if(!navigator.onLine)return;if(!ready||offline){await loadSettings();if(!ready||offline)return;}const requests=await pending();queued=requests.length;blocked=false;
- await drainQueue(requests);
- await refresh();await loadHistory();await recordPlan();
- }catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=blocked?'Pending record conflicts with server history. Review individual entries before retrying or discarding.':'Connection unavailable; pending records retained.';}
- finally{busy=false;}
+  if(endingSession||busy||held||armedPointer!==undefined||pendingReview||blocked||!navigator.onLine)return;
+  busy=true;
+  reconnecting=offline||!ready||queued>0;
+  try{
+   if(!ready||offline){
+    await loadSettings();
+    if(endingSession||!ready||offline||blocked)return;
+   }
+   const requests=await pending();
+   queued=requests.length;
+   await drainQueue(requests);
+   await refresh();
+   if(!endingSession&&!recovery){await loadHistory();await recordPlan();}
+  }catch(e){await deliveryFailure(e);}
+  finally{busy=false;reconnecting=false;}
  }
  async function retryReviewed(){
-  if(!blocked||busy||!ready||!navigator.onLine)return;
+  if(!blocked||recovery||busy||!ready||!navigator.onLine)return;
   busy=true;
   try{
    const response=await fetch('/api/ledger');
    if(response.status===401){await expiredSession();return;}
    if(!response.ok)throw Error('Server unavailable. Pending records retained.');
-   pendingReview={base:await response.json() as Ledger,entries:await pending()};
+   const base=checkHistory(confirmed,await response.json() as Ledger);
+   pendingReview={base,entries:await pending()};
    error='';
-  }catch(e){error=String(e);}
+  }catch(e){if(e instanceof HistoryDiverged)requireRecovery(e);else error=String(e);}
   finally{busy=false;}
  }
  async function applyPendingReview(discarded:string[]){
@@ -328,59 +376,76 @@
   if(!current||busy||!navigator.onLine)return;
   busy=true;
   try{
-   const response=await fetch('/api/ledger');
-   if(response.status===401){await expiredSession();return;}
-   if(!response.ok)throw Error('Server unavailable. Pending records retained.');
-   const latest=await response.json() as Ledger;
-   if(latest.generation!==current.base.generation||latest.revision!==current.base.revision)
-    throw Error('Server history changed. Review again.');
-   await replaceReviewed(current.entries,latest,discarded,preview);
+   await withQueueLock(async()=>{
+    if(endingSession)return;
+    const response=await fetch('/api/ledger');
+    if(response.status===401){await expiredSession();return;}
+    if(!response.ok)throw Error('Server unavailable. Pending records retained.');
+    const latest=checkHistory(current.base,await response.json() as Ledger);
+    if(latest.generation!==current.base.generation||latest.revision!==current.base.revision)
+     throw Error('Server history changed. Review again.');
+    await replaceReviewed(current.entries,latest,discarded);
+    pendingReview=null;
+    acceptLedger(latest);blocked=false;error='';syncError='';
+    project(await pending());
+   });
+  }catch(e){
    pendingReview=null;
-   acceptLedger(latest);blocked=false;error='';
-   project(await pending());
-  }catch(e){pendingReview=null;error=String(e);return;}
+   if(e instanceof HistoryDiverged)requireRecovery(e);else error=String(e);
+   return;
+  }
   finally{busy=false;}
   await flush();
  }
- async function refreshBlocked(){if(busy||held||armedPointer!==undefined||pendingReview||!navigator.onLine)return;busy=true;try{await refresh();}finally{busy=false;}}
+ async function refreshBlocked(){
+  if(endingSession||busy||held||armedPointer!==undefined||pendingReview||!navigator.onLine)return;
+  busy=true;
+  try{
+   if(!ready)await loadSettings();
+   else await refresh();
+  }finally{busy=false;}
+ }
  onMount(()=>{
   device=deviceEvents(event=>{
    if(event==='signed-out'){leaveSession(false);return;}
    trustedDevice=false;snapshotExpiry=0;
    if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');}
   });
-  void loadSettings().then(flush);
-  const poll=()=>{
-   if(endingSession)return;
-   if(ready)updateClock();
-   if(trustedDevice&&snapshotExpiry<=Date.now()){
-    trustedDevice=false;snapshotExpiry=0;void readSnapshot();
-    if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}
-   }
-   if(!busy&&!held){if(blocked)void refreshBlocked();else void flush();}
-  };
-  const t=setInterval(poll,5000);
-  const reconnect=()=>{offline=true;void flush();};
-  window.addEventListener('online',reconnect);
-  const stream=new EventSource('/api/ledger/stream');
-  stream.onmessage=e=>{
-   try{
-    const {revision}=JSON.parse(e.data);
-    if(revision>confirmed.revision&&!busy&&!held&&!endingSession){
-     if(blocked)void refreshBlocked();else void flush();
+  busy=true;
+  void loadSettings().finally(()=>{busy=false;}).then(flush);
+  const sync=()=>{if(blocked)void refreshBlocked();else void flush();};
+  const stop=watchConnection({
+   tick(){
+    if(endingSession)return;
+    if(ready)updateClock();
+    if(trustedDevice&&snapshotExpiry<=Date.now()){
+     trustedDevice=false;snapshotExpiry=0;void readSnapshot();
+     if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}
     }
-   }catch{ /* polling remains active */ }
-  };
+    sync();
+   },
+   disconnected(){offline=true;reconnecting=false;},
+   reconnected(){offline=true;sync();},
+   revision(value){if(value>confirmed.revision)sync();}
+  });
   return ()=>{
-   stream.close();clearInterval(t);clearHold();window.removeEventListener('online',reconnect);
+   stop();clearHold();
    device?.close();device=undefined;
   };
  });
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
-  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;await drainQueue(await pending());}
-  catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
+  try{
+   const next=preview(ledger,request);
+   await enqueue(request);
+   queued++;ledger=next;
+   if(navigator.onLine)await drainQueue(await pending());
+   else offline=true;
+  }catch(e){
+   if(queued)await deliveryFailure(e);
+   else error=String(e);
+  }
   finally{busy=false;}
  }
  function existing(meal:Meal,category:Category){return today.filter(r=>r.meal===meal&&r.food.category===category).at(-1);}
@@ -444,11 +509,14 @@
 <main onfocusin={revealFocus}>
  <p id="adjustment-keyboard-help" class="sr-only">Use Shift+F10 or the Journal to adjust consumption without holding.</p>
  <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
+ <div class="sync" class:attention={blocked} role="status" aria-atomic="true">Feeding · <b>{syncState}</b></div>
  {#if offline}<p role="status">Offline. Feeding changes are pending until server confirmation. Care documents and settings require a connection.</p>{/if}
+ {#if syncError}<p role="alert">{syncError}</p>{/if}
  {#if error}<p role="alert">{error}</p>{/if}
- {#if queued}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy||!!pendingReview} onclick={retryReviewed}>Review pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
- {#if pendingReview}<PendingReview base={pendingReview.base} entries={pendingReview.entries} {preview} {busy} {zone} onApply={applyPendingReview} onCancel={()=>{pendingReview=null;}}/>{/if}
+ {#if queued&&!recovery}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy||!!pendingReview} onclick={retryReviewed}>Review pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
+ {#if pendingReview}<PendingReview base={pendingReview.base} entries={pendingReview.entries} {busy} {zone} onApply={applyPendingReview} onCancel={()=>{pendingReview=null;}}/>{/if}
  {#if tab==='Feeding'}
+ {#if ready}<FeedingRecap {records} {day} {zone}/>{/if}
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{(totals.outstanding+priorDry.outstanding).toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount+priorDry.unknownEnergyCount} unknown-energy servings</p>
  {#if carryover.length}<p>Available includes {priorDry.outstanding.toFixed(1)} known kcal of dry food carried over from earlier days.{priorDry.unknownEnergyCount?' Some carryover energy is unknown.':''}</p>{/if}</section>
  {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if recordedPlan}<small>Recorded plan: {new Date(recordedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
@@ -550,6 +618,8 @@ form{display:grid;gap:12px}label{display:grid;gap:4px}input,select,textarea{font
  :global(body){background:#17222e;color:#f4e8d5;line-height:1.45;overflow-wrap:anywhere}
  main :global(*){box-sizing:border-box;min-width:0}
  header{justify-content:start;gap:12px;padding:4px 0 12px}
+ .sync{color:#a5d9c5;font-size:.9rem}
+ .sync.attention{color:#ffe194}
  header span{margin-left:auto;font:14px monospace;flex:none;color:#adccce}
  h1,h2,legend,.summary strong{font-family:ui-monospace,monospace;color:#ffd597}
  h1{margin:0;line-height:1.15;letter-spacing:.03em}

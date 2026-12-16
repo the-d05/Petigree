@@ -1,8 +1,8 @@
-import {syncHeaders,type Delta} from '../domain/sync';
-import {applyDelta,eventFingerprint} from '../domain/feeding';
+import {cursorFor,includesCursor,syncHeaders,type Delta} from '../domain/sync';
+import {feedingSequence,applyDelta,eventFingerprint} from '../domain/feeding';
 import {unaffectedDays} from '../domain/attestations';
-import type {Action,Ledger,Change} from '../domain/feeding';
-export interface Pending {generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}
+import type {FeedingRequest,Ledger,Change} from '../domain/feeding';
+export type Pending=FeedingRequest;
 function openDb():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open('petigree-outbox',2);
@@ -21,6 +21,13 @@ export async function pending(){return (await transact('readonly',s=>s.getAll())
 export async function enqueue(request:Pending){await transact('readwrite',s=>s.add(request));}
 export class SessionExpired extends Error {}
 export class SyncConflict extends Error {}
+export class HistoryDiverged extends Error {}
+export function checkHistory(base:Ledger,next:Ledger){
+ const anchor=cursorFor(base);
+ if(next.revision<base.revision||(next.generation===base.generation&&anchor&&!includesCursor(next,anchor)))
+  throw new HistoryDiverged('Server history differs from this device. Review recovery before recording.');
+ return next;
+}
 export async function pullLedger(base:Ledger):Promise<Ledger>{
  const res=await fetch('/api/ledger',{headers:syncHeaders(base)});
  if(res.status===401)throw new SessionExpired();
@@ -30,7 +37,7 @@ export async function pullLedger(base:Ledger):Promise<Ledger>{
 }
 async function decodeLedger(res:Response,base?:Ledger):Promise<Ledger>{
  const data=await res.json() as Ledger|Delta;
- if(!('from' in data))return data;
+ if(!('from' in data))return base?checkHistory(base,data):data;
  try{
   if(!base)throw Error('Missing local ledger');
   return applyDelta(base,data);
@@ -40,23 +47,30 @@ async function decodeLedger(res:Response,base?:Ledger):Promise<Ledger>{
   const full=await fetch('/api/ledger');
   if(full.status===401)throw new SessionExpired();
   if(!full.ok)throw Error('Connection unavailable');
-  return await full.json() as Ledger;
+  const ledger=await full.json() as Ledger;
+  return base?checkHistory(base,ledger):ledger;
  }
 }
-export async function deliver(request:Pending,base?:Ledger):Promise<Ledger>{
- const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(request)});
+export function deliver(request:Pending,base?:Ledger){
+ return deliverBatch([request],base);
+}
+export async function deliverBatch(batch:Pending[],base?:Ledger):Promise<Ledger>{
+ const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(batch.length===1?batch[0]:batch)});
  if(res.status===401)throw new SessionExpired();
  if(res.status===409||res.status===400)throw new SyncConflict('Pending feeding record requires reconciliation');
  if(!res.ok)throw Error('Server unavailable');
  const ledger=await decodeLedger(res,base);
- if(ledger.generation!==request.generation)throw new SyncConflict('Feeding history was reset');
- const event=ledger.events?.find(e=>e.id===request.eventId);
- if(!event)throw Error('Server acknowledgment missing');
- if(event.fingerprint!==eventFingerprint(request))throw new SyncConflict('Server acknowledgment payload differs');
- await commitQueue(ledger,s=>s.get(request.eventId),(store,current)=>{
-  if(!current)return;
-  if(!sameReviewed([current as Pending],[request]))throw new SyncConflict('Pending record changed during delivery');
-  store.delete(request.eventId);
+ const ids=new Set(batch.map(r=>r.eventId));
+ const received=new Map(ledger.events.filter(e=>ids.has(e.id)).map(e=>[e.id,e.fingerprint]));
+ for(const request of batch){
+  if(ledger.generation!==request.generation)throw new SyncConflict('Feeding history was reset');
+  if(!received.has(request.eventId))throw Error('Server acknowledgment missing');
+  if(received.get(request.eventId)!==eventFingerprint(request))throw new SyncConflict('Server acknowledgment payload differs');
+ }
+ await commitQueue(ledger,s=>s.getAll(),(store,rows)=>{
+  const current=(rows as Pending[]).filter(row=>ids.has(row.eventId));
+  if(!sameReviewed(current,batch))throw new SyncConflict('Pending records changed during delivery');
+  for(const id of ids)store.delete(id);
  });
  return ledger;
 }
@@ -68,6 +82,10 @@ type TrustedCopy=OfflineSnapshot<{zone:string;revision?:number}>;
 // A late acknowledgment from another tab cannot roll back a newer snapshot.
 export function advanceCopy(copy:TrustedCopy|undefined,ledger:Ledger):TrustedCopy|undefined{
  if(!copy||copy.expires<=Date.now())return;
+ if(copy.ledger.generation===ledger.generation){
+  if(copy.ledger.revision>ledger.revision)checkHistory(ledger,copy.ledger);
+  else checkHistory(copy.ledger,ledger);
+ }
  if(copy.ledger.revision>=ledger.revision)return copy;
  if(copy.ledger.generation!==ledger.generation)return;
  return {...copy,ledger,completeDays:unaffectedDays(copy.completeDays,copy.ledger,ledger,copy.profile.zone)};
@@ -135,6 +153,8 @@ export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P
  if(!current||enable)return mayRefresh(current,next,enable)?next:undefined;
  if(current.expires!==next.expires||current.expires<=Date.now()||current.ledger.generation!==next.ledger.generation)return;
  const olderLedger=next.ledger.revision<current.ledger.revision;
+ if(olderLedger)checkHistory(next.ledger,current.ledger);
+ else checkHistory(current.ledger,next.ledger);
  const profileDelta=(next.profile.revision??0)-(current.profile.revision??0);
  if(olderLedger)return profileDelta>0?{...current,profile:next.profile,completeDays:[]}:undefined;
  if(profileDelta<0)return next.ledger.revision>current.ledger.revision?{...next,profile:current.profile,completeDays:[]}:undefined;
@@ -156,8 +176,8 @@ export interface ReviewRow {
  reason?:string;
  changes:readonly Change[];
 }
-export function reviewPending(base:Ledger,entries:Pending[],discarded:readonly string[],preview:(state:Ledger,entry:Pending)=>Ledger){
- let state=base;
+export function reviewPending(base:Ledger,entries:Pending[],discarded:readonly string[]){
+ const sequence=feedingSequence(base);
  const rows:ReviewRow[]=[],next:Pending[]=[];
  for(const request of entries){
   if(discarded.includes(request.eventId)){
@@ -165,23 +185,22 @@ export function reviewPending(base:Ledger,entries:Pending[],discarded:readonly s
   }
   try{
    if(request.generation!==base.generation)throw new SyncConflict('Feeding history was reset. This entry cannot be replayed.');
-   const staged={...request,expected:state.revision};
-   const result=preview(state,staged);
-   if(result===state){
+   const staged={...request,expected:sequence.revision};
+   const event=sequence.append(staged);
+   if(!event){
     rows.push({request,status:'acknowledged',changes:[]});
    }else{
-    rows.push({request,status:'retry',changes:result.events.at(-1)!.changes});
+    rows.push({request,status:'retry',changes:event.changes});
     next.push(staged);
    }
-   state=result;
   }catch(e){
    rows.push({request,status:'conflict',reason:e instanceof Error?e.message:String(e),changes:[]});
   }
  }
  return {rows,next,unresolved:rows.some(row=>row.status==='conflict')};
 }
-export function restage(base:Ledger,entries:Pending[],preview:(state:Ledger,entry:Pending)=>Ledger){
- const review=reviewPending(base,entries,[],preview);
+export function restage(base:Ledger,entries:Pending[]){
+ const review=reviewPending(base,entries,[]);
  if(review.unresolved)throw new SyncConflict(review.rows.find(row=>row.status==='conflict')!.reason);
  return review.next;
 }
@@ -192,8 +211,8 @@ export function sameReviewed(actual:Pending[],reviewed:Pending[]){
  return actual.length===reviewed.length&&byId.size===reviewed.length&&
   actual.every(row=>byId.get(row.eventId)===JSON.stringify(row));
 }
-export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonly string[],preview:(state:Ledger,entry:Pending)=>Ledger){
- const review=reviewPending(base,reviewed,discarded,preview);
+export function replaceReviewed(reviewed:Pending[],base:Ledger,discarded:readonly string[]){
+ const review=reviewPending(base,reviewed,discarded);
  if(review.unresolved)throw new SyncConflict('Resolve each remaining conflict before applying the review.');
  return commitQueue(base,s=>s.getAll(),(store,rows)=>{
   if(!sameReviewed(rows as Pending[],reviewed))throw Error('Pending records changed. Review again.');

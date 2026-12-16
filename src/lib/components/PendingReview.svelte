@@ -1,9 +1,9 @@
 <script lang="ts">
  import {reviewPending,type Pending} from '#lib/client/outbox';
  import {foodLabels,type Ledger,type FoodRecord} from '#lib/domain/feeding';
- let {base,entries,preview,busy,zone,onApply,onCancel}:{base:Ledger;entries:Pending[];preview:(state:Ledger,request:Pending)=>Ledger;busy:boolean;zone:string;onApply:(discarded:string[])=>void;onCancel:()=>void}=$props();
+ let {base,entries,busy,zone,onApply,onCancel}:{base:Ledger;entries:Pending[];busy:boolean;zone:string;onApply:(discarded:string[])=>void;onCancel:()=>void}=$props();
  let discarded=$state<string[]>([]);
- let review=$derived(reviewPending(base,entries,discarded,preview));
+ let review=$derived(reviewPending(base,entries,discarded));
  function time(at:string){return new Date(at).toLocaleString(undefined,{timeZone:zone});}
  function description(request:Pending){
   const a=request.action;

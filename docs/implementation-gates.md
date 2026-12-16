@@ -1,33 +1,13 @@
-# Current release gates
+# Release gates
 
-RC2 local checks passed. Hosted CI must be verified independently on the published SHA. See [current evidence](release-candidate.md). Historical results below do not authorize deployment.
+The [controlling baseline](product-baseline.md) and [criteria](acceptance.csv) govern scope. Each gate needs separate evidence. A passing workflow, a high count of tested criteria or a working installation alone cannot authorize live use. Use the [latest commit's jobs](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation) and the [release record](release-candidate.md) together.
 
-# Implementation and release gates
-Development branch, not approved for real household data.
+| Gate | Required evidence | Current evidence and remaining work |
+| --- | --- | --- |
+| Functional correctness | Every mandatory workflow, including corrections, nutrition uncertainty and offline restart, produces the expected records and visible result. | [Matrix](acceptance.csv) and [household flows](household-sync.md). Verify the current SHA, spoken controls F03.07 and actual standalone launch A05.04. |
+| Longevity | One, five and ten years of representative household use remain usable with concurrent clients and offline queues. Preserve event identity and quantity accounting. | [Service measurements](longevity.md) and [correction and queue replay](replay-benchmark.md). Measure long-history rendering, plan archive and document growth, cold transfer and real storage limits. |
+| Resilience | Failed transactions, session denial, stale clients, interruption, migration and restore preserve unrelated work and enforce device trust. | [Storage drills](storage-recovery.md), [selective replay](household-sync.md) and [scheduled verification](scheduled-backups.md). Physical power loss, storage eviction, restore with devices cut off and operational alerts need authorized staging. |
+| Maintainability | Independently testable domain calculations, transport, persistence and controls. A clean checkout produces a repeatable runtime with recovery instructions. | [Packaging](runtime-package.md), [queue driver](../src/lib/client/replay.ts), [startup requests](../src/lib/client/household-load.ts), [connection lifecycle](../src/lib/client/connection.ts) and [recap](../src/lib/components/FeedingRecap.svelte). The main route still coordinates large care and settings forms. Extract those with draft and keyboard regression coverage. |
+| Visual quality | Every surface meets the [visual standard](visual-standard.md) with clear state labels, consistent art, reduced motion, usable touch and keyboard interaction. | [Review method](visual-review.md) covers three engines and sizes. Check this revision's captures, then verify the household tablet, actual assistive speech and owner art direction. |
 
-## Verified
-Verified lockfile committed at a9bd7326039624c83be2a00c71c7a2bfd0de7516. Clean install, typecheck, tests, build, smoke and production audit passed run 49618945255. Full regression passed run 49618944987.
-Run 49618469091 passed full CI, including concurrent tablet sessions, touch cancellation, plan snapshots, and atomic profile/attachment updates. Generated lock artifact 16915434493 reviewed for registry origin and integrity metadata.
-Offline restart with trusted-device snapshot and two queued feeding events across reload passed run 49617988679.
-Reference provenance, product history and audited attachment deletion passed run 49617797257.
-Session-only browser authentication passed run 49617087027.
-GitHub Actions run 49609976779 at ec3d097dea45783e464095d6eb78624f58f979fb passed type checking, unit tests, build, browser regression, session issuance/revocation, private exports, report escaping, and fresh-service backup recovery.
-Evidence: https://github.com/the-d05/Petigree/actions/runs/49609976779
-
-## Outstanding
-- Browser acceptance: touch cancellation and multi-device concurrency regression added; offline restart verified; concurrency and touch cancellation passed run 49618469091. Trusted-device opt-in snapshot, expiration, public empty shell and restart replay implemented. Multi-entry outbox, dry replacement and undo/redo regression passed run 49615463067.
-- Nutrition: remaining-day recommendations now omit elapsed meals and served pairs; reference provenance and product version catalog implemented; server-side deterministic, input-keyed plan snapshots implemented with export and regression tests; validated in run 49618179165. Validate elapsed-window behavior.
-- Care: emergency summary and completeness-aware printed report passed run 49619485058; recurring schedules and attachments implemented; attachment security regression passed run 49614322760. Explicit document deletion with reason and metadata-only audit implemented; backups retain historical data until rotated. Deployment retention guidance documented; actual backup retention duration requires household deployment decision.
-- Security: Session-only private routes, login screen and logout implemented; browser flow verified; bounded login throttling tested; actual HTTPS acceptance outstanding.
-- Packaging: reviewed dependency lock committed; clean-install and production audit passed; final deployment vulnerability review, installation and upgrade acceptance. Initial SQLite schema migration and backup restoration are implemented and tested.
-- Presentation: original generic SVG food/character artwork and reduced-motion animation implemented; tablet usability and private likeness acceptance remain.
-- SQLite uses node:sqlite instead of the proposed Drizzle. No live records or private assets are committed.
-
-CI success is not release approval. No deployment to the household has occurred.
-
-Offline restart is a deliberate trusted-device opt-in: local feeding records are accessible during network loss for up to 12 hours. Revocation cannot be observed until reconnection; no care documents or credentials are cached. Explicit logout removes the snapshot after pending records synchronize.
-
-Progress is measured by requirements-traceability.md and completion-backlog.md, not subjective percentages.
-
-## Current candidate supersedes historical outstanding entries
-Application candidate c0e1dfd73d1d2b888daf2b2eba13a9d6297d9e03 passed run 49628676615. 124/126 criteria supported by recorded evidence; remaining two require actual OS and assistive technology acceptance. See release-candidate.md for the pinned candidate and explicit handoff; the historic entries above are not the current backlog. No live use approved.
+[Backlog and external decisions](completion-backlog.md) · [Continuation prompt](continue.md) · [Historical evidence](qualification.md)

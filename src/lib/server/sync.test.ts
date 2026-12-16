@@ -133,3 +133,40 @@ it('never marks a preview recorded under a different planning context',()=>{
   expect(matchesPlan(context,{...context,...change})).toBe(false);
  }
 });
+
+import {HistoryDiverged} from '../client/outbox';
+import {maxBatch} from '../domain/sync';
+it('refuses a restored fork at or beyond the same revision, including a fallback snapshot',async()=>{
+ const base=db.mutate(offer);
+ const fork={...cursorFor(base)!,id:'different'};
+ expect(()=>db.mutate(later,fork)).toThrow(/cursor conflict/);
+ expect(db.read()).toEqual(base);
+ expect(db.mutate(offer,fork)).toEqual(base);
+ const next=db.mutate(later,cursorFor(base));
+ const fetch=vi.fn();
+ vi.stubGlobal('fetch',fetch);
+ for(const state of [base,next]){
+  const copy=structuredClone(state);
+  copy.events[0].id='different';
+  fetch.mockResolvedValueOnce(Response.json(copy));
+  await expect(pullLedger(base)).rejects.toBeInstanceOf(HistoryDiverged);
+ }
+ fetch.mockResolvedValueOnce(Response.json({from:fork})).mockResolvedValueOnce(Response.json(base));
+ await expect(pullLedger(next)).rejects.toBeInstanceOf(HistoryDiverged);
+});
+it('commits ordered batches atomically, preserving idempotency and rejecting partial retries with different payloads',()=>{
+ const invalid={...later,expected:9};
+ expect(()=>db.mutateBatch([offer,invalid])).toThrow(/Revision conflict/);
+ expect(db.revision()).toBe(0);
+ expect(()=>db.mutateBatch([offer,offer])).toThrow(/batch/);
+ expect(()=>db.mutateBatch(Array.from({length:maxBatch+1},(_,i)=>({...offer,eventId:String(i)})))).toThrow(/batch/);
+ const base=db.mutateBatch([offer,later]);
+ expect(base.revision).toBe(2);
+ expect(db.mutateBatch([offer,later])).toEqual(base);
+ expect(()=>db.mutateBatch([offer,{...later,action:{...later.action,offered:2}}])).toThrow(/Duplicate/);
+ expect(db.read()).toEqual(base);
+ const undo={expected:2,at:later.at,eventId:'undo',reverse:'second'};
+ const replay=db.mutateBatch([later,undo],cursorFor(base));
+ expect(replay.revision).toBe(3);
+ expect(db.changesSince(cursorFor(base)!)?.events.map(e=>e.id)).toEqual(['undo']);
+});

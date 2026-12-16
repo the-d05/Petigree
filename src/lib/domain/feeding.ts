@@ -79,8 +79,12 @@ function prepare(state:Ledger,id:string,at:string,expected:number,fingerprint:st
   return true;
 }
 export function execute(state:Ledger,action:Action,eventId:string,at:string,expected=state.revision):Ledger {
+  const event=actionEvent(state,action,eventId,at,expected);
+  return event?apply(state,event):state;
+}
+function actionEvent(state:Ledger,action:Action,eventId:string,at:string,expected:number,index?:ServingIndex):Event|undefined {
   const fingerprint=eventFingerprint({action,at});
-  if(!prepare(state,eventId,at,expected,fingerprint)) return state;
+  if(!prepare(state,eventId,at,expected,fingerprint)) return;
   requireCondition(typeof action.id==='string' && action.id.length>0,'Invalid serving ID');
   requireCondition(['serve','observe','discard','finalize','remove'].includes(action.type),'Unknown action');
   const changes:Change[]=[];
@@ -89,13 +93,18 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
     changes.push({id:(after??before)!.id,before,after});
   };
   if(action.type==='serve'){
-    requireCondition(!state.records[action.id]&&!state.events.some(e=>e.changes.some(c=>c.id===action.id)),'Serving already exists or ID was previously used');
+    const reused=index?index.used.has(action.id):state.events.some(e=>e.changes.some(c=>c.id===action.id));
+    requireCondition(!state.records[action.id]&&!reused,'Serving already exists or ID was previously used');
     requireCondition(Object.hasOwn(allowedCategories,action.meal) && allowedCategories[action.meal].includes(action.food.category),'Category not permitted in meal');
     requireCondition(action.food.category!=='dry'||action.dryMode==='top-up'||action.dryMode==='replace','Dry serving needs top-up or replacement semantics');
     requireCondition(action.food.category==='dry'||action.dryMode===undefined,'Dry mode only applies to dry food');
-    requireCondition(!Object.values(state.records).some(prior=>prior.petId===action.petId&&prior.food.category===action.food.category&&Date.parse(prior.servedAt)>Date.parse(at)),'Serving predates a later serving; reconcile chronology');
+    const history=index?.history(action.petId,action.food.category);
+    const records=history?history.open:Object.values(state.records);
+    const time=Date.parse(at);
+    const newer=history?history.latest>time:records.some(prior=>prior.petId===action.petId&&prior.food.category===action.food.category&&Date.parse(prior.servedAt)>time);
+    requireCondition(!newer,'Serving predates a later serving; reconcile chronology');
     if(action.food.category!=='chase'&&action.dryMode!=='top-up'){
-      for(const prior of Object.values(state.records)){
+      for(const prior of records){
         if(prior.petId===action.petId&&prior.food.category===action.food.category&&!prior.finalizedAt){
           if(action.food.category==='dry') {
             requireCondition(prior.consumed!==null && prior.consumed+prior.discarded===prior.offered,
@@ -135,7 +144,7 @@ export function execute(state:Ledger,action:Action,eventId:string,at:string,expe
       update(prior,close(prior,at));
     }
   }
-  return apply(state,{id:eventId,at,revision:state.revision+1,changes,fingerprint});
+  return {id:eventId,at,revision:state.revision+1,changes,fingerprint};
 }
 // Resolve reversal chains to their original event and effective parity.
 export function reversalState(state:Ledger){
@@ -164,8 +173,12 @@ export function redoTarget(state:Ledger):string|undefined{
 // Reverse a specific event only when no later effective event has touched
 // its affected records. Reversals are themselves reversible audit events.
 export function reverseEvent(state:Ledger,targetId:string,eventId:string,at:string,expected=state.revision):Ledger {
+  const event=reversalEvent(state,targetId,eventId,at,expected);
+  return event?apply(state,event):state;
+}
+function reversalEvent(state:Ledger,targetId:string,eventId:string,at:string,expected:number):Event|undefined {
   const fingerprint=eventFingerprint({reverse:targetId,at});
-  if(!prepare(state,eventId,at,expected,fingerprint)) return state;
+  if(!prepare(state,eventId,at,expected,fingerprint)) return;
   const target=state.events.find(e=>e.id===targetId);
   requireCondition(target,'Unknown event to reverse');
   const {roots,active,latest}=reversalState(state);
@@ -177,8 +190,8 @@ export function reverseEvent(state:Ledger,targetId:string,eventId:string,at:stri
     requireCondition(!later,'Undo conflict: serving changed after target event');
     requireCondition(canonical(state.records[change.id]??null)===canonical(change.after),'Undo conflict: state mismatch');
   }
-  return apply(state,{id:eventId,at,revision:state.revision+1,reverses:target.id,fingerprint,
-    changes:[...target.changes].reverse().map(c=>({id:c.id,before:c.after,after:c.before}))});
+  return {id:eventId,at,revision:state.revision+1,reverses:target.id,fingerprint,
+    changes:[...target.changes].reverse().map(c=>({id:c.id,before:c.after,after:c.before}))};
 }
 export function reverseLatest(state:Ledger,eventId:string,at:string,expected=state.revision):Ledger {
   const existing=state.events.find(e=>e.id===eventId);
@@ -207,4 +220,79 @@ export function applyDelta(base:Ledger,delta:import('./sync').Delta):Ledger{
   }
  }
  return {...base,revision,records,events:[...base.events,...delta.events]};
+}
+
+
+// A replay owns its scratch records. Nothing reaches the input ledger and a
+// failed compound entry leaves no partially closed servings in the next row.
+export type FeedingRequest={generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string};
+export function feedingSequence(base:Ledger){
+ const events=[...base.events];
+ const records:Record<string,FoodRecord>=Object.assign(Object.create(null),base.records);
+ const state={...base,records,events};
+ const index=new ServingIndex(state);
+ let closed=false;
+ return {
+  get revision(){return state.revision;},
+  append(request:FeedingRequest){
+   requireCondition(!closed,'Closed feeding sequence');
+   requireCondition(request.generation===state.generation,'Feeding history generation conflict');
+   requireCondition(Boolean(request.action)!==Boolean(request.reverse),'Specify exactly one action');
+   const {action,reverse,eventId,at,expected}=request;
+   const event=action?actionEvent(state,action,eventId,at,expected,index):reversalEvent(state,reverse!,eventId,at,expected);
+   if(!event)return;
+   for(const change of event.changes)if(change.after)validate(change.after);
+   for(const change of event.changes){
+    if(change.after)records[change.id]=change.after;
+    else delete records[change.id];
+    index.update(change);
+   }
+   events.push(event);
+   state.revision=event.revision;
+   return event;
+  },
+  finish(){closed=true;return base.revision===state.revision?base:state;}
+ };
+}
+
+// Only the latest time and open servings participate in a new offer.
+// If undo removes a serving, rebuild that category on its next use.
+class ServingIndex {
+ readonly used=new Set<string>();
+ private groups=new Map<string,{latest:number;open:FoodRecord[]}>();
+ constructor(private readonly state:Ledger){
+  for(const event of state.events)for(const change of event.changes)this.used.add(change.id);
+ }
+ history(pet:string,category:Category){
+  const key=JSON.stringify([pet,category]);
+  let group=this.groups.get(key);
+  if(!group){
+   group={latest:-Infinity,open:[]};
+   for(const r of Object.values(this.state.records)){
+    if(r.petId!==pet||r.food.category!==category)continue;
+    group.latest=Math.max(group.latest,Date.parse(r.servedAt));
+    if(!r.finalizedAt)group.open.push(r);
+   }
+   this.groups.set(key,group);
+  }
+  return group;
+ }
+ update({id,before,after}:Change){
+  this.used.add(id);
+  const r=(after??before)!;
+  const key=JSON.stringify([r.petId,r.food.category]);
+  const group=this.groups.get(key);
+  if(!group)return;
+  // A reopened serving or numeric property key may change Object.values order.
+  if(!after||(!after.finalizedAt&&(!before||before.finalizedAt)&&/^\d+$/.test(id))||
+    (before?.finalizedAt&&!after.finalizedAt)){
+   this.groups.delete(key);return;
+  }
+  group.latest=Math.max(group.latest,Date.parse(after.servedAt));
+  const pos=group.open.findIndex(item=>item.id===id);
+  if(pos>=0){
+   if(after.finalizedAt)group.open.splice(pos,1);
+   else group.open[pos]=after;
+  }else if(!after.finalizedAt)group.open.push(after);
+ }
 }

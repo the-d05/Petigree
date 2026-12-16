@@ -87,6 +87,11 @@ try{
   assert.equal(snapshot.events[0].id,event.eventId);assert(snapshot.records[event.action.id]);
  }
  assert.equal((await post({...event,eventId:randomUUID()})).status,409);
+ const edit={eventId:randomUUID(),at:event.at,expected:1,action:{type:'observe',id:event.action.id,consumed:0.5}};
+ assert.equal((await post(edit,{headers:{'x-petigree-after':'invalid'}})).status,400);
+ assert.equal((await post(edit,{headers:{'x-petigree-after':JSON.stringify([1,'other',null])}})).status,409);
+ assert.equal((await post([edit,{...edit,eventId:randomUUID()}],{headers:cursor})).status,409);
+ assert.deepEqual(await (await request('/api/ledger')).json(),afterCrash);
  const csv=await request('/api/export/csv');assert.equal(csv.status,200);assert.match(await csv.text(),/pate-unconfigured/);
  assert.equal((await fetch(origin+'/api/export/csv')).status,401);
  const care=await request('/api/care',{method:'POST',body:JSON.stringify({id:randomUUID(),kind:'observation',at:new Date().toISOString(),title:'Synthetic report entry',observation:{foodWaterMl:0,participation:'none'},notes:'<script>unsafe</script>',dueAt:null})});assert.equal(care.status,200);

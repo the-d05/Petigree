@@ -104,11 +104,16 @@ try{
  await page.reload();
  await page.getByText('2 pending record(s).',{exact:false}).waitFor();
  const isLedger=(r,method,status)=>r.url()===origin+'/api/ledger'&&r.request().method()===method&&r.status()===status;
+ await page.getByText('Saved locally',{exact:true}).waitFor();
+ const recap=page.locator('details').filter({hasText:'Last feeding'});
+ await recap.locator('summary').click();
+ await recap.getByText(/Licky.*Offered.*Intake unknown/).waitFor();
+ await recap.locator('summary').click();
  const checkRollback=await interruptAcknowledgment(page);
  const acknowledgment=page.waitForResponse(r=>isLedger(r,'POST',200));
  await context.setOffline(false);
  const ack=await (await acknowledgment).json();
- assert.equal(ack.events.length,1);assert.equal(ack.from.revision+1,ack.revision);
+ assert.equal(ack.events.length,2);assert.equal(ack.from.revision+2,ack.revision);
  assert.equal(ack.records,undefined);
  const checkRetry=await checkRollback(ack);
  const idle=page.waitForResponse(r=>isLedger(r,'GET',204));
@@ -118,6 +123,7 @@ try{
  await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached'});
  const synced=await (await context.request.get(origin+'/api/ledger')).json();
  await checkRetry(synced);
+ await page.getByText('Synchronized',{exact:true}).waitFor();
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='pate'));
  assert(Object.values(synced.records).some(r=>r.meal==='dinner'&&r.food.category==='lickable'));
  // Independent authenticated tablet and stale revision rejection.

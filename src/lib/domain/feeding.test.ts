@@ -131,3 +131,35 @@ describe('multi-step reversal',()=>{
   expect(redoTarget(s)).toBeUndefined();
  });
 });
+
+import {feedingSequence,type FeedingRequest} from './feeding';
+it('matches the single-event reducer after corrections, compound failures, numeric IDs and reversal chains',()=>{
+ const dry={...food,category:'dry' as const};
+ const base=execute(emptyLedger(),serve('original'),'first',at);
+ const original=structuredClone(base);
+ const sequence=feedingSequence(base);
+ let expected=base;
+ function add(id:string,change:Pick<FeedingRequest,'action'|'reverse'>,time=at){
+  const entry={...change,expected:expected.revision,eventId:id,at:time};
+  const next=change.action?execute(expected,change.action,id,time):reverseEvent(expected,change.reverse!,id,time);
+  expect(sequence.append(entry)).toEqual(next.events.at(-1));
+  expect(sequence.append(entry)).toBeUndefined();
+  expected=next;
+ }
+ add('second',{action:serve('later')},'2026-01-01T12:01:00Z');
+ expect(()=>sequence.append({action:serve('too-early'),expected:2,eventId:'early',at})).toThrow(/predates/);
+ add('undo',{reverse:'second'},'2026-01-01T12:02:00Z');
+ expect(()=>sequence.append({action:serve('later'),expected:3,eventId:'reuse',at})).toThrow(/previously/);
+ expect(()=>sequence.append({action:{...serve('bad'),offered:-1},expected:3,eventId:'broken',at})).toThrow(/quantity/);
+ add('another',{action:serve('replacement')});
+ for(const id of ['10','2']){
+  add('offer'+id,{action:{...serve(id,dry),dryMode:'top-up'}});
+  add('observe'+id,{action:{type:'observe',id,consumed:1}});
+ }
+ add('replace',{action:{...serve('new',dry),dryMode:'replace'}});
+ add('undo-replace',{reverse:'replace'});
+ add('redo-replace',{reverse:'undo-replace'});
+ expect(sequence.finish()).toEqual(expected);
+ expect(base).toEqual(original);
+ expect(()=>sequence.append({expected:expected.revision,at,eventId:'more',action:serve('next')})).toThrow(/Closed/);
+});

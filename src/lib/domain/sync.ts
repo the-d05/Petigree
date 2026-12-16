@@ -30,3 +30,12 @@ export function deltaFrom(state:Ledger,c:Cursor):Delta|undefined{
  if(anchor?.id!==c.id||anchor.revision!==c.revision)return;
  return {from:c,revision:state.revision,events:count?state.events.slice(-count):[]};
 }
+
+// Bound replay work and lock duration on the single SQLite writer.
+export const maxBatch=24;
+export function includesCursor(state:Ledger,c:Cursor){
+ const offset=state.revision-c.revision;
+ if(offset<0||state.generation!==c.generation)return false;
+ const anchor=state.events.at(-1-offset);
+ return anchor?.revision===c.revision&&anchor.id===c.id;
+}
