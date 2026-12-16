@@ -101,7 +101,14 @@ try{
  await page.getByText('2 pending record(s).',{exact:false}).waitFor();
  await page.reload();
  await page.getByText('2 pending record(s).',{exact:false}).waitFor();
+ const isLedger=(r,method,status)=>r.url()===origin+'/api/ledger'&&r.request().method()===method&&r.status()===status;
+ const acknowledgment=page.waitForResponse(r=>isLedger(r,'POST',200));
+ const idle=page.waitForResponse(r=>isLedger(r,'GET',204));
  await context.setOffline(false);
+ const ack=await (await acknowledgment).json();
+ assert.equal(ack.events.length,1);assert.equal(ack.from.revision+1,ack.revision);
+ assert.equal(ack.records,undefined);
+ assert((await idle).request().headers()['x-petigree-after']);
  await page.getByText('2 pending record(s).',{exact:false}).waitFor({state:'detached'});
  await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached'});
  const synced=await (await context.request.get(origin+'/api/ledger')).json();
@@ -114,7 +121,13 @@ try{
   await tablet.getByLabel('Household password').fill(password);
   await tablet.getByRole('button',{name:'Sign in'}).tap();await tablet.waitForURL(origin+'/');
   const fourth=tablet.locator('section').filter({has:tablet.getByRole('heading',{name:'Fourth Meal',exact:true})});
+  const incremental=page.waitForResponse(r=>isLedger(r,'GET',200));
   await fourth.getByRole('button',{name:'Paté serve',exact:true}).tap();
+  const change=await (await incremental).json();
+  assert.equal(change.from.revision,synced.revision);
+  assert.equal(change.events.length,1);
+  assert.equal(change.revision,synced.revision+1);
+  assert.equal(change.records,undefined);
   await fourth.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();
   const mirrored=page.locator('section').filter({has:page.getByRole('heading',{name:'Fourth Meal',exact:true})});
   await mirrored.getByRole('button',{name:'Paté served; hold to adjust',exact:true}).waitFor();

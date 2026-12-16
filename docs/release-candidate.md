@@ -1,3 +1,7 @@
+# Longevity and incremental synchronization
+
+The [benchmark report](longevity.md) records the synthetic comparison against 7c00db4 ([run 116](https://github.com/the-d05/Petigree/actions/runs/49687709429)). The application changed after that run. Verify hosted CI for the replacement revision. The [remaining gates](completion-backlog.md) still apply.
+
 # Engineering maturity increment: selective offline reconciliation
 
 Application revision 288f3554b44900b9969f5a582907129e7e1ca4b1 passed [hosted run 115](https://github.com/the-d05/Petigree/actions/runs/49687423460), verified against its exact head SHA. All jobs and steps succeeded. This does not qualify the project for staging or household deployment during the reopened maturity phase. Previous branch head 56f6c8f passed [hosted validation](https://github.com/the-d05/Petigree/actions/runs/49635363329). The former A05.03 evidence verified successful whole-batch replay, not selective conflict resolution.

@@ -10,7 +10,7 @@
  import {onMount} from 'svelte';
  import FoodSprite from '#lib/components/FoodSprite.svelte';
  import CatSprite from '#lib/components/CatSprite.svelte';
- import {enqueue,pending,deliver,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
+ import {enqueue,pending,deliver,pullLedger,replaceReviewed,SessionExpired,SyncConflict,readSnapshot,saveSnapshot,clearSnapshot,type Pending} from '#lib/client/outbox';
  import {adjustRing,snapRing} from '#lib/domain/radial';
  import {emptyLedger,foodLabels,undoTarget,redoTarget,execute,reverseEvent,type Ledger,type FoodRecord,type Action} from '#lib/domain/feeding';
  import {allowedCategories,summarize,type Category,type Meal,type FoodVersion} from '#lib/domain/nutrition';
@@ -109,10 +109,36 @@
  const maxEighths=(r:FoodRecord)=>Math.max(0,Math.min(8,Math.floor(8*(r.offered-r.discarded)/r.offered+1e-9)));
  const initialEighths=(r:FoodRecord)=>Math.min(maxEighths(r),r.consumed===null?8:Math.round(8*r.consumed/r.offered));
  function commitPortion(){if(!held||busy||blocked||!ready||fraction>maxEighths(held))return;const r=held;held=null;void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}
- async function refresh(){try{const res=await fetch('/api/ledger');if(res.status===401){await disableOffline();ready=false;location.replace('/login');return;}if(!res.ok)throw Error('Connection unavailable');offline=false;const next=await res.json() as Ledger;if(next.revision>=confirmed.revision){if(next.generation!==confirmed.generation){confirmed=next;ledger=next;completeDays=[];savedPlan=null;await disableOffline();}else confirmed=next;updateClock();await cacheFeeding();project(await pending());}}catch(e){if(e instanceof SyncConflict){error='Pending records require review.';return;}offline=true;error=String(e);}}
+ async function refresh(){
+  try{
+   const base=confirmed,next=await pullLedger(base);
+   if(base!==confirmed)return;
+   offline=false;
+   if(next.revision<base.revision){blocked=true;error='Server history is older than this device. Review recovery before recording.';return;}
+   if(next.generation!==base.generation){
+    ledger=next;completeDays=[];savedPlan=null;await disableOffline();
+   }
+   confirmed=next;updateClock();
+   if(next!==base)await cacheFeeding();
+   project(await pending());
+  }catch(e){
+   if(e instanceof SessionExpired){await expiredSession();return;}
+   if(e instanceof SyncConflict){error='Pending records require review.';return;}
+   offline=true;error=String(e);
+  }
+ }
  let trends=$derived(day?historyTrends(records,completeDays,zone,day):[]);
- async function loadHistory(){const res=await fetch('/api/history');if(res.ok)completeDays=await res.json();}
- async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');completeDays=await res.json();}catch(e){error=String(e);}}
+ async function updateHistory(res:Response){
+  if(res.status===401){await expiredSession();return;}
+  if(!res.ok)return;
+  const dates=await res.json() as string[];
+  if(dates.length!==completeDays.length||dates.some((date,i)=>date!==completeDays[i])){
+   completeDays=dates;
+   if(ready)await cacheFeeding();
+  }
+ }
+ async function loadHistory(){await updateHistory(await fetch('/api/history'));}
+ async function markDay(complete:boolean){try{const res=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({day:historyDay,complete})});if(!res.ok)throw Error('Cannot mark this day');await updateHistory(res);}catch(e){error=String(e);}}
  async function loadSettings(){try{const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;if(!ready&&confirmed.revision===0)confirmed=cached.ledger;}const [p,c]=await Promise.all([fetch('/api/profile'),fetch('/api/care')]);if(p.status===401||c.status===401){await disableOffline();location.replace('/login');return;}if(!p.ok||!c.ok)throw Error('Unable to load settings');applyProfile(await p.json());care=await c.json();await loadAttachments();await loadHistory();await refresh();ready=day!=='';await cacheFeeding();}catch(e){const cached=await readSnapshot<OfflineProfile>();if(cached){trustedDevice=true;snapshotExpiry=cached.expires;offline=true;applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;const requests=await pending();queued=requests.length;try{project(requests);ready=true;}catch{blocked=true;ledger=confirmed;ready=true;}updateClock();}else error=String(e);}}
  function openTab(name:string){if(name==='Settings'&&tab!=='Settings'){draftPreference={...preference};draftRevision=profileRevision;draftName=petName;draftZone=zone;draftWindows=JSON.parse(JSON.stringify(mealWindows));draftFoods=JSON.parse(JSON.stringify(foods));targetSource=savedTarget?.source??'';minEnergy=savedTarget?.min;maxEnergy=savedTarget?.max;treatLimit=savedLimit;}tab=name;}
  async function saveSettings(){try{const res=await fetch('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({revision:draftRevision,preference:draftPreference,name:draftName,zone:draftZone,foods:draftFoods,mealWindows:draftWindows,target:minEnergy!==undefined&&maxEnergy!==undefined?{min:minEnergy,max:maxEnergy,source:targetSource}:null,treatLimit})});if(res.status===409)throw Error('Settings changed on another device. Reload before editing again.');if(!res.ok)throw Error('Invalid profile or product configuration');await loadSettings();tab='Feeding';}catch(e){error=String(e);}}
@@ -137,7 +163,7 @@
  if(busy||held||armedPointer!==undefined||pendingReview)return;
  busy=true;
  try{if(!navigator.onLine)return;if(!ready||offline){await loadSettings();if(!ready||offline)return;}const requests=await pending();queued=requests.length;blocked=false;
- for(const request of requests){confirmed=await deliver(request);await cacheFeeding();project(await pending());}
+ for(const request of requests){confirmed=await deliver(request,confirmed);await cacheFeeding();project(await pending());}
  await refresh();await loadHistory();await recordPlan();
  }catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=blocked?'Pending record conflicts with server history. Review individual entries before retrying or discarding.':'Connection unavailable; pending records retained.';}
  finally{busy=false;}
@@ -178,7 +204,7 @@
  async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
   if(!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
-  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;const requests=await pending();for(const entry of requests){confirmed=await deliver(entry);await cacheFeeding();project(await pending());}}
+  try{const next=preview(ledger,request);await enqueue(request);queued++;ledger=next;const requests=await pending();for(const entry of requests){confirmed=await deliver(entry,confirmed);await cacheFeeding();project(await pending());}}
   catch(e){if(e instanceof SessionExpired){await expiredSession();return;}blocked=e instanceof SyncConflict;if(blocked)await refresh();error=queued?'Record pending; it has not been confirmed by the server.':String(e);}
   finally{busy=false;}
  }

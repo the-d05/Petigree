@@ -183,3 +183,25 @@ export function reverseLatest(state:Ledger,eventId:string,at:string,expected=sta
   requireCondition(target,'No event to reverse');
   return reverseEvent(state,target,eventId,at,expected);
 }
+
+// Apply only a contiguous suffix anchored to this confirmed ledger. A single
+// records copy avoids cloning the whole household once per remote change.
+export function applyDelta(base:Ledger,delta:import('./sync').Delta):Ledger{
+ const anchor=base.events.at(-1);
+ requireCondition(anchor&&anchor.id===delta.from.id&&anchor.revision===base.revision&&
+  base.revision===delta.from.revision&&base.generation===delta.from.generation,'Unmatched ledger cursor');
+ requireCondition(delta.events.length>0&&base.revision+delta.events.length===delta.revision,'Incomplete ledger update');
+ const records:Record<string,FoodRecord>=Object.assign(Object.create(null),base.records);
+ const ids=new Set(base.events.map(e=>e.id));
+ let revision=base.revision;
+ for(const event of delta.events){
+  requireCondition(event.revision===++revision&&!ids.has(event.id)&&event.changes.length>0,'Invalid ledger sequence');
+  ids.add(event.id);
+  for(const {id,before,after} of event.changes){
+   requireCondition(canonical(records[id]??null)===canonical(before),'Ledger change mismatch');
+   if(after){requireCondition(after.id===id,'Invalid serving identity');validate(after);records[id]=after;}
+   else delete records[id];
+  }
+ }
+ return {...base,revision,records,events:[...base.events,...delta.events]};
+}

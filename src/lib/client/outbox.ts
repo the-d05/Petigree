@@ -1,3 +1,5 @@
+import {syncHeaders,type Delta} from '../domain/sync';
+import {applyDelta} from '../domain/feeding';
 import type {Action,Ledger,Change} from '../domain/feeding';
 export interface Pending {generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}
 function openDb():Promise<IDBDatabase>{
@@ -19,12 +21,34 @@ export async function enqueue(request:Pending){await transact('readwrite',s=>s.a
 export async function removePending(eventId:string){await transact('readwrite',s=>s.delete(eventId));}
 export class SessionExpired extends Error {}
 export class SyncConflict extends Error {}
-export async function deliver(request:Pending):Promise<Ledger>{
- const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(request)});
+export async function pullLedger(base:Ledger):Promise<Ledger>{
+ const res=await fetch('/api/ledger',{headers:syncHeaders(base)});
+ if(res.status===401)throw new SessionExpired();
+ if(res.status===204)return base;
+ if(!res.ok)throw Error('Connection unavailable');
+ return decodeLedger(res,base);
+}
+async function decodeLedger(res:Response,base?:Ledger):Promise<Ledger>{
+ const data=await res.json() as Ledger|Delta;
+ if(!('from' in data))return data;
+ try{
+  if(!base)throw Error('Missing local ledger');
+  return applyDelta(base,data);
+ }
+ catch{
+  // A damaged or divergent local snapshot must restart from a full response.
+  const full=await fetch('/api/ledger');
+  if(full.status===401)throw new SessionExpired();
+  if(!full.ok)throw Error('Connection unavailable');
+  return await full.json() as Ledger;
+ }
+}
+export async function deliver(request:Pending,base?:Ledger):Promise<Ledger>{
+ const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(request)});
  if(res.status===401)throw new SessionExpired();
  if(res.status===409||res.status===400)throw new SyncConflict('Pending feeding record requires reconciliation');
  if(!res.ok)throw Error('Server unavailable');
- const ledger=await res.json() as Ledger;
+ const ledger=await decodeLedger(res,base);
  if(ledger.generation!==request.generation)throw new SyncConflict('Feeding history was reset');
  if(!ledger.events?.some(e=>e.id===request.eventId))throw Error('Server acknowledgment missing');
  await removePending(request.eventId);

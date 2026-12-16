@@ -1,3 +1,4 @@
+import {maxDelta,type Cursor,type Delta} from '../domain/sync';
 import {randomUUID} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -6,6 +7,7 @@ import { emptyLedger, execute, reverseEvent, type Ledger, type Action } from '..
 
 export class Store {
  private db: DatabaseSync;
+ private rollbackEpoch=0;
  constructor(path: string) {
   if(path!==':memory:') mkdirSync(dirname(path),{recursive:true,mode:0o700});
   this.db=new DatabaseSync(path);
@@ -20,14 +22,50 @@ export class Store {
   this.db.exec('PRAGMA user_version=1; COMMIT');
   }catch(e){this.db.exec('ROLLBACK');this.db.close();throw e;}}
  }
- read():Ledger {
+ revision():number {
+  return Number(this.db.prepare('SELECT revision FROM ledger_state WHERE id=1').get()!.revision);
+ }
+ // Pair SQLite's external-commit counter with this connection's write count.
+ version():string {
+  const external=this.db.prepare('PRAGMA data_version').get()!.data_version;
+  return this.rollbackEpoch+':'+String(external)+':'+String(this.db.prepare('SELECT total_changes() AS n').get()!.n);
+ }
+ private generationCache?:{external:number;generation?:string};
+ changesSince(cursor:Cursor):Delta|undefined {
+  this.db.exec('BEGIN');
+  try{
+   const revision=this.revision(),count=revision-cursor.revision;
+   if(count<0||count>maxDelta)return;
+   const anchor=this.db.prepare('SELECT event_id FROM event_log WHERE revision=?').get(cursor.revision);
+   if(anchor?.event_id!==cursor.id)return;
+   // Local generation changes only on erase. Recheck after external writes.
+   const external=Number(this.db.prepare('PRAGMA data_version').get()!.data_version);
+   if(this.generationCache?.external!==external){
+    const row=this.db.prepare("SELECT json_extract(body,'$.generation') AS generation FROM ledger_state WHERE id=1").get()!;
+    this.generationCache={external,generation:row.generation===null?undefined:String(row.generation)};
+   }
+   if(cursor.generation!==this.generationCache.generation)return;
+   const rows=this.db.prepare('SELECT body FROM event_log WHERE revision>? AND revision<=? ORDER BY revision').all(cursor.revision,revision);
+   const events=rows.map(r=>JSON.parse(String(r.body)));
+   if(events.length!==count||events.some((e,i)=>e.revision!==cursor.revision+i+1))return;
+   return {from:cursor,revision,events};
+  }finally{this.db.exec('ROLLBACK');}
+ }
+ snapshotJson():string {
+  // The materialized body is already the complete public ledger representation.
   const row=this.db.prepare('SELECT body FROM ledger_state WHERE id=1').get()!;
-  const state=JSON.parse(String(row.body)) as Ledger;
+  return String(row.body);
+ }
+ read():Ledger {
+  const state=JSON.parse(this.snapshotJson()) as Ledger;
   return {...state,records:Object.assign(Object.create(null),state.records)};
  }
  mutate(request:{generation?:string;eventId:string;at:string;expected:number;action?:Action;reverse?:string}):Ledger {
   this.db.exec('BEGIN IMMEDIATE');
   try {
+   // A previously committed ID must still reach the fingerprint check.
+   if(request.expected!==this.revision()&&!this.db.prepare('SELECT 1 FROM event_log WHERE event_id=?').get(request.eventId))
+    throw Error('Revision conflict');
    const prior=this.read();
    if(request.generation!==prior.generation)throw Error('Feeding history generation conflict. Discard pre-reset pending entries.');
    const received=new Date();
@@ -41,7 +79,7 @@ export class Store {
     this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(next.revision,JSON.stringify(next));
    }
    this.db.exec('COMMIT');return next;
-  } catch(error){this.db.exec('ROLLBACK');throw error;}
+  } catch(error){this.rollbackEpoch++;this.db.exec('ROLLBACK');throw error;}
  }
  // The caller supplies a preview verifier, evaluated under the same write transaction.
  eraseFeedingHistory(verify:(prior:Ledger)=>boolean):boolean{
@@ -50,6 +88,7 @@ export class Store {
    const plans=this.setting<unknown[]>('plan-snapshots',[]);
    const marks=this.setting<Record<string,unknown>>('complete-days',{});
    const next:Ledger={...emptyLedger(),revision:prior.revision+1,generation:randomUUID()};
+   this.generationCache=undefined;
    this.db.prepare('DELETE FROM event_log').run();
    this.db.prepare('UPDATE ledger_state SET revision=?,body=? WHERE id=1').run(next.revision,JSON.stringify(next));
    this.setSetting('complete-days',{});
@@ -72,7 +111,7 @@ export class Store {
    const result=work();
    this.db.exec('COMMIT');
    return result;
-  }catch(error){this.db.exec('ROLLBACK');throw error;}
+  }catch(error){this.rollbackEpoch++;this.db.exec('ROLLBACK');throw error;}
  }
  setSettings(entries:ReadonlyArray<readonly [string,unknown]>){
   this.db.exec('BEGIN IMMEDIATE');try{for(const [key,value] of entries)this.setSetting(key,value);this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}

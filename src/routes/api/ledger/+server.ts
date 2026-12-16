@@ -1,9 +1,15 @@
+import {deltaFrom,parseCursor} from '#lib/domain/sync';
 import {json,isHttpError} from '@sveltejs/kit';
 import {database} from '#lib/server/db';
 import {getProfile,productHistory} from '#lib/server/profile';
 import {eventRequest} from '#lib/server/request';
 import type {RequestHandler} from './$types';
-export const GET:RequestHandler=()=>json(database().read(),{headers:{'cache-control':'no-store'}});
+export const GET:RequestHandler=({request})=>{
+ const cursor=parseCursor(request.headers.get('x-petigree-after'));
+ const delta=cursor&&database().changesSince(cursor);
+ if(delta&&!delta.events.length)return new Response(null,{status:204});
+ return delta?json(delta):new Response(database().snapshotJson(),{headers:{'content-type':'application/json'}});
+};
 export const POST:RequestHandler=async({request})=>{
  try{
   const parsed=eventRequest.safeParse(await request.json());
@@ -16,7 +22,10 @@ export const POST:RequestHandler=async({request})=>{
       known.kcalPerServing!==food.kcalPerServing||known.adequacy!==food.adequacy)
     return json({error:'Food version conflict. Refresh the product catalog.'},{status:409});
   }
-  return json(database().mutate(parsed.data),{headers:{'cache-control':'no-store'}});
+  const state=database().mutate(parsed.data);
+  const cursor=parseCursor(request.headers.get('x-petigree-after'));
+  const delta=cursor&&deltaFrom(state,cursor);
+  return json(delta?.events.length?delta:state);
  }catch(error){
   if(isHttpError(error)&&error.status===413)return json({error:'Request body too large'},{status:413});
   const message=error instanceof Error?error.message:'Request failed';

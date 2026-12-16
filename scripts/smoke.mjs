@@ -41,6 +41,15 @@ try{
  assert.equal((await post({...event,action:{...event.action,food:{...event.action.food,kcalPerServing:900}}})).status,409);
  const first=await post(event);assert.equal(first.status,200);assert.equal((await first.json()).revision,1);
  assert.equal((await (await post(event)).json()).revision,1);
+ const cursor={'x-petigree-after':JSON.stringify([1,event.eventId,null])};
+ assert.equal((await fetch(origin+'/api/ledger',{headers:cursor})).status,401);
+ const idle=await request('/api/ledger',{headers:cursor});
+ assert.equal(idle.status,204);assert.equal((await idle.arrayBuffer()).byteLength,0);
+ assert.equal(idle.headers.get('cache-control'),'no-store');
+ for(const value of ['not-json',JSON.stringify([1,'diverged',null]),JSON.stringify([1,event.eventId,'wrong-generation'])]){
+  const snapshot=await (await request('/api/ledger',{headers:{'x-petigree-after':value}})).json();
+  assert.equal(snapshot.events[0].id,event.eventId);assert(snapshot.records[event.action.id]);
+ }
  assert.equal((await post({...event,eventId:randomUUID()})).status,409);
  const csv=await request('/api/export/csv');assert.equal(csv.status,200);assert.match(await csv.text(),/pate-unconfigured/);
  assert.equal((await fetch(origin+'/api/export/csv')).status,401);

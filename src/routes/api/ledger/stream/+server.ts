@@ -14,7 +14,7 @@ export const GET:RequestHandler=({request,cookies})=>{
    cleanup=stop;
    const tick=()=>{if(closed)return;try{
     if(!env.PETIGREE_PASSWORD||!validSession(token,env.PETIGREE_PASSWORD)){stop();return;}
-    const revision=database().read().revision;
+    const revision=database().revision();
     if(revision!==previous){controller.enqueue(encoder.encode('data: '+JSON.stringify({revision})+'\n\n'));previous=revision;}
     else controller.enqueue(encoder.encode(': heartbeat\n\n'));
    }catch{stop();}};

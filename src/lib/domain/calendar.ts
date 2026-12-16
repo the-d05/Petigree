@@ -1,8 +1,15 @@
+// Keep only the last household zone. Reject unknown zones before caching.
+let formatter:Intl.DateTimeFormat|undefined;
+let lastZone:string|undefined;
 /** Attribution by serving date is an estimate, not an ingestion timestamp. */
 export function localDay(instant: string, zone: string): string {
   const date = new Date(instant);
   if (!Number.isFinite(date.getTime())) throw new Error('Invalid instant');
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  if(!formatter||zone!==lastZone){
+    formatter=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
+    lastZone=zone;
+  }
+  const parts=formatter.formatToParts(date);
   const part = (type: string) => parts.find(p => p.type === type)!.value;
   return [part('year'),part('month'),part('day')].join('-');
 }
