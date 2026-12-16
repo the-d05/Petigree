@@ -21,4 +21,6 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 
 10. [Queued work after reauthentication](household-sync.md#queued-work-after-signing-in-again) now carries its own confirmed history reference. Older pending records need review. Test the restore procedure with disconnected devices before operational use. Retain the original server history for reconciliation. [Health checks](longevity.md#database-verification-and-health-probes) reduce repeated cost but startup verification and large cold transfers need target-device measurements.
 
+11. [Gateway recovery](household-sync.md#gateway-outages-and-stalled-requests) has synthetic coverage for proxy outages, a stalled entry document, a missing acknowledgment and a refused queue write. Verify deadline choices with the actual proxy, tablet storage and large cold transfers. Installation and real storage eviction remain outside browser automation. A lost browser profile can still lose unsent changes.
+
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.

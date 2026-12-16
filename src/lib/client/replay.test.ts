@@ -40,3 +40,14 @@ it('never labels a pending, blocked, disconnected or starting ledger synchronize
  expect(feedingStatus(true,false,2,false,true)).toBe('Reconnecting');
  expect(feedingStatus(true,true,2,true,true)).toBe('Review required');
 });
+
+it('does not send after the session closes while rechecking the stored queue',async()=>{
+ const row={expected:0,eventId:'queued',reverse:'prior',at:'2026-01-01T12:00:00Z'};
+ let active=true;
+ vi.stubGlobal('navigator',{});
+ vi.mocked(pending).mockImplementation(async()=>{active=false;return [row];});
+ const accepted=vi.fn();
+ await replay([row],emptyLedger(),accepted,()=>active);
+ expect(deliverBatch).not.toHaveBeenCalled();
+ expect(accepted).not.toHaveBeenCalled();
+});

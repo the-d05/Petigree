@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,ee76286 passed all three jobs in run 49808314684. Check the current SHA in Actions.
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,b295091 passed all three jobs in run 49851131359. Check the current SHA in Actions.
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -178,3 +178,9 @@ A05.12,A05,Keep pending history identity when trusted storage expires or is remo
 A05.13,A05,Require review for legacy requests without a confirmed history reference,queue-history.ts,gap,Old outbox entries had no history reference,tested,queue-history.test.ts checks explicit review and generation barriers.
 A08.14,A08,Reject inconsistent active schema ledgers on open and on external changes,store.ts,gap,Only migrations checked event replay,tested,store.test.ts covers file preservation and external corruption before read or write.
 A08.15,A08,Verify records and document hashes before standalone backup publication,backup.mjs,gap,Only scheduled restore checked ledger and attachments,tested,backup-cycle-test.mjs rejects three damaged databases without publishing or rotating.
+A05.14,A05,Start the trusted shell through transient gateway errors and incomplete navigation responses,service-worker.ts,gap,Only rejected navigation fetches reached the offline shell,tested,gateway-restart.mjs checks 502 and 503 and 504 plus a stalled HTML body while preserving redirects and denials.
+A05.15,A05,Recover from a committed write with a stalled response without duplicate events,api-fetch.ts,gap,Unbounded wait held the replay lock,tested,gateway-restart.mjs checks the original pending ID against a real upstream commit and retry.
+A05.16,A05,Distinguish a refused local change from earlier queued records,+page.svelte,gap,Existing queue could obscure a failed insertion,tested,queued-reconnect.mjs checks a simulated quota failure and exact retained IDs.
+A05.17,A05,Restore the pending view when the ledger alone fails during startup,+page.svelte,gap,A partial outage could leave recording disabled,tested,queued-reconnect.mjs isolates a ledger 503 before recovery.
+A06.13,A06,Stop queued delivery after access ends and honor private gateway denials,api-fetch.ts and replay.ts,gap,Access could expire while waiting for queue access,tested,replay.test.ts and api-fetch.test.ts cover access loss during storage reads and denied startup.
+N07.08,N07,Pause feeding projections while local and server records conflict,plan-context.ts,gap,An incomplete ledger could still produce a preview,tested,plan-context.test.ts and selective-conflict-browser.mjs cover withholding and recovery.

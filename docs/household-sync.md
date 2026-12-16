@@ -8,6 +8,18 @@ While the document is open, both wall time and elapsed time constrain access. Ex
 
 An offline device cannot discover a remote revocation immediately. Closed browsers rely on the device clock at restart. The access limit provides neither encryption nor guaranteed erasure. Use only a trusted, locked device. Verify OS suspension, storage eviction and standalone restart on the intended tablet.
 
+## Gateway outages and stalled requests
+
+The [service worker](../src/service-worker.ts) uses the public offline shell for navigation to `/` or `/offline-shell` when transport fails, the entry document stalls for five seconds, or an upstream gateway returns 502, 503 or 504. It passes through login redirects, denials and other HTTP errors. A report or login page cannot fall back to Feeding. Installation requests public assets without credentials and rejects redirects. The shell has no household records. Restart still requires an existing, unexpired trusted copy or successful authenticated reads.
+
+The [API client](../src/lib/client/api-fetch.ts) waits up to ten seconds for headers and fifteen seconds total for ordinary JSON. Ledger responses get sixty seconds total to accommodate larger transfers. Form uploads get sixty seconds including the wait for headers. These are engineering defaults for a local network. A server can commit even when a response times out. The client keeps the pending ID, releases the replay lock and validates the acknowledgment on retry. The transport never resubmits a write itself. A private API denial or unexpected redirect takes precedence over offline fallback. Replay rechecks access after waiting for other tabs and reading local storage.
+
+If the ledger alone fails on startup, the browser reconstructs the feeding view from its trusted copy and pending entries. A failed refresh of an open view preserves the newer in-memory state. While offline, the periodic session probe runs without disabling feeding controls. A new feeding appears only after the local queue transaction commits. If the browser refuses a write, the error identifies that change as unsaved and earlier pending records remain separate.
+
+The [plan display rule](../src/lib/domain/plan-context.ts) hides the Feeding totals and suggestions when pending changes cannot be reconciled. A successfully projected offline ledger still supports a local preview. A confirmed plan requires matching household date, zone, profile, ledger and elapsed meals.
+
+The [Chromium gateway test](../scripts/gateway-restart.mjs) uses a disposable loopback proxy, including a partial HTML response and a withheld acknowledgment after commit. The [household scenario](../scripts/queued-reconnect.mjs) injects a failed IndexedDB insertion and an isolated ledger outage, then checks exact IDs after reconnect. Neither scenario simulates eviction of an entire browser profile. Validate timeout behavior, standalone launch and storage limits on the intended device.
+
 ## Two connected devices
 
 A successful synchronization checks the saved plan's profile revision. A newer revision refreshes the active profile, local calendar and trusted feeding copy. Settings drafts remain separate. An outdated draft cannot replace a newer profile. Discarding the draft loads the current household settings. The server now checks the revision and writes both settings and product history within the same SQLite transaction.

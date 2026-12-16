@@ -57,7 +57,7 @@ it('rejects gaps, duplicate IDs and divergent records without changing the base'
  const fetch=vi.fn().mockResolvedValueOnce(Response.json({...delta,revision:4})).mockResolvedValueOnce(Response.json(final));
  vi.stubGlobal('fetch',fetch);
  expect(await pullLedger(base)).toEqual(final);
- expect(fetch.mock.calls[1]).toEqual(['/api/ledger']);
+ expect(fetch.mock.calls[1]).toEqual(['/api/ledger',{redirect:'manual',signal:expect.any(AbortSignal)}]);
  fetch.mockResolvedValueOnce(new Response(null,{status:204})).mockResolvedValueOnce(new Response(null,{status:401}));
  expect(await pullLedger(base)).toBe(base);
  await expect(pullLedger(base)).rejects.toBeInstanceOf(SessionExpired);

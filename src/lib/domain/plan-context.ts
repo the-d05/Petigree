@@ -18,3 +18,19 @@ export function matchesPlan(saved:PlanContext, current:PlanContext){
   saved.elapsedMeals.length===current.elapsedMeals.length&&
   saved.elapsedMeals.every((meal,index)=>meal===current.elapsedMeals[index]);
 }
+
+// Only a successfully projected ledger can support nutritional guidance.
+// Defer local computation until needed, especially on large household histories.
+export function displayedPlan(
+ current:PlanContext,
+ saved:RecordedPlan|null,
+ state:{ready:boolean;blocked:boolean;offline:boolean;queued:number},
+ preview:(previous:PlanResult['items']|undefined)=>PlanResult
+){
+ if(!state.ready||state.blocked||!current.day)return null;
+ if(saved&&!state.offline&&!state.queued&&matchesPlan(saved,current))
+  return {recorded:saved,result:saved.result};
+ const previous=saved?.result.feasible&&saved.day===current.day&&saved.zone===current.zone&&
+  saved.profileRevision===current.profileRevision?saved.result.items:undefined;
+ return {recorded:null,result:preview(previous)};
+}

@@ -1,3 +1,4 @@
+import {accessDenied,apiFetch} from './api-fetch';
 import {validTrust} from '../domain/session-policy';
 import {cursorFor,includesCursor,syncHeaders,type Delta} from '../domain/sync';
 import {feedingSequence,applyDelta,eventFingerprint} from '../domain/feeding';
@@ -34,8 +35,8 @@ export function checkHistory(base:Ledger,next:Ledger){
  return next;
 }
 export async function pullLedger(base:Ledger):Promise<Ledger>{
- const res=await fetch('/api/ledger',{headers:syncHeaders(base)});
- if(res.status===401)throw new SessionExpired();
+ const res=await apiFetch('/api/ledger',{headers:syncHeaders(base)});
+ if(accessDenied(res))throw new SessionExpired();
  if(res.status===204)return base;
  if(!res.ok)throw Error('Connection unavailable');
  return decodeLedger(res,base);
@@ -49,8 +50,8 @@ async function decodeLedger(res:Response,base?:Ledger):Promise<Ledger>{
  }
  catch{
   // A damaged or divergent local snapshot must restart from a full response.
-  const full=await fetch('/api/ledger');
-  if(full.status===401)throw new SessionExpired();
+  const full=await apiFetch('/api/ledger');
+  if(accessDenied(full))throw new SessionExpired();
   if(!full.ok)throw Error('Connection unavailable');
   const ledger=await full.json() as Ledger;
   return base?checkHistory(base,ledger):ledger;
@@ -63,8 +64,8 @@ export async function deliverBatch(batch:Pending[],base?:Ledger,successors:Pendi
  if(base)requireReplayHistory(base,[...batch,...successors]);
  else if(batch.some(r=>r.anchor!==undefined))throw new HistoryDiverged('Confirmed history required for replay.');
  const body=batch.map(wireRequest);
- const res=await fetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(body.length===1?body[0]:body)});
- if(res.status===401)throw new SessionExpired();
+ const res=await apiFetch('/api/ledger',{method:'POST',headers:{'content-type':'application/json',...syncHeaders(base)},body:JSON.stringify(body.length===1?body[0]:body)});
+ if(accessDenied(res))throw new SessionExpired();
  if(res.status===409||res.status===400)throw new SyncConflict('Pending feeding record requires reconciliation');
  if(!res.ok)throw Error('Server unavailable');
  const ledger=await decodeLedger(res,base);

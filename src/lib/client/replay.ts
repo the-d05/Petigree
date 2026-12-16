@@ -9,14 +9,16 @@ export function withQueueLock<T>(work:()=>Promise<T>):Promise<T>{
  return navigator.locks?navigator.locks.request('petigree-replay',work):work();
 }
 
-export async function replay(entries:Pending[],base:Ledger,accepted:(ledger:Ledger,left:number)=>void){
+export async function replay(entries:Pending[],base:Ledger,accepted:(ledger:Ledger,left:number)=>void,active:()=>boolean=()=>true){
  let remaining=entries;
  while(remaining.length){
   const chunk=remaining.slice(0,maxBatch);
   const next=await withQueueLock(async()=>{
    // An earlier response may have been delayed while another tab resolved
    // the rest. Never send a successor based only on the original list.
-   if(!sameReviewed(await pending(),remaining))return;
+   if(!active())return;
+   const stored=await pending();
+   if(!active()||!sameReviewed(stored,remaining))return;
    return deliverBatch(chunk,base,remaining.slice(chunk.length));
   });
   if(!next)break;

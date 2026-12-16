@@ -1,3 +1,4 @@
+import {checkGatewayRestart} from './gateway-restart.mjs';
 import {checkSessionDeadline} from './session-deadline.mjs';
 import {checkTabSignOut} from './tab-session.mjs';
 import {interruptAcknowledgment} from './interrupted-ack.mjs';
@@ -268,6 +269,7 @@ try{
  const newState=await waitForRevision(reset.revision);assert.equal(newState.generation,reset.generation);
  await checkTabSignOut(page,origin);
  await checkSessionDeadline(browser,origin,password);
+ await checkGatewayRestart(browser,origin,password);
  assert.deepEqual(errors,[]);
  console.log('Browser feeding, correction, settings isolation and persistence passed');
 }finally{

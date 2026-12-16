@@ -1,3 +1,4 @@
+import {accessDenied} from './api-fetch';
 import {lifetimeHeader,localDeadline,validTrust} from '../domain/session-policy';
 
 // Keep this independent of the feeding poll. Open dialogs and in-flight
@@ -46,12 +47,12 @@ export function sessionWindow(lock:()=>void,denied:()=>Promise<void>){
   const timeout=setTimeout(()=>controller.abort(),10000);
   try{
    const start=Date.now();
-   const response=await fetch('/api/session/status',{cache:'no-store',signal:controller.signal});
+   const response=await fetch('/api/session/status',{cache:'no-store',redirect:'manual',signal:controller.signal});
    if(closed)return;
-   if(response.status===401){
+   if(accessDenied(response)){
     close();
     await denied();
-   }else if(response.status===204)observe(response,start);
+   }else if(response.status===204)return observe(response,start);
   }catch{
    // Network loss grants no extra access. Keep the existing deadline.
    check();

@@ -1,6 +1,7 @@
 <script lang="ts">
  import FeedingRecap from '#lib/components/FeedingRecap.svelte';
  import {checkQueueHistory,requireReplayHistory} from '#lib/client/queue-history';
+ import {accessDenied,apiFetch} from '#lib/client/api-fetch';
  import {feedingStatus} from '#lib/client/sync-status';
  import {loadHousehold} from '#lib/client/household-load';
  import {replay,withQueueLock} from '#lib/client/replay';
@@ -38,12 +39,13 @@
  let ledger:Ledger=$state.raw(emptyLedger());
  let tab=$state('Feeding');
  let error=$state('');
+ let ready=$state(false);
  let busy=$state(false);
  let queued=$state(0), blocked=$state(false), recovery=$state(false), reconnecting=$state(false);
  let syncError=$state('');
  let pendingReview=$state.raw<{base:Ledger;entries:Pending[]}|null>(null);
  let confirmed=$state.raw<Ledger>(emptyLedger());
- import {matchesPlan,type RecordedPlan} from '#lib/domain/plan-context';
+ import {displayedPlan,type RecordedPlan} from '#lib/domain/plan-context';
  let profileRevision=$state(0);
  import type {Preference} from '#lib/domain/planner';
  let preference=$state<Preference>({});
@@ -87,7 +89,7 @@
    await changeTrust(async()=>{
     if(endingSession)return;
     await disableOffline();
-    const res=await fetch('/api/session/logout',{method:'POST'});
+    const res=await apiFetch('/api/session/logout',{method:'POST'});
     if(!res.ok&&res.status!==401)throw Error('Sign-out failed');
     leaveSession(true);
    });
@@ -141,7 +143,8 @@
   const unchanged=await replay(requests,confirmed,(next,left)=>{
    acceptLedger(next);
    queued=left;
-  });
+  },access.check);
+  if(endingSession)return;
   if(!unchanged)await refresh();
   else{ledger=confirmed;syncError='';}
  }
@@ -180,20 +183,17 @@
  let carryover=$derived(day?dryCarryover(records,zone,day):[]);
  let priorDry=$derived(summarize(carryover));
  let savedPlan=$state.raw<RecordedPlan|null>(null);
- let recordedPlan=$derived(savedPlan&&!offline&&!queued&&!blocked&&matchesPlan(savedPlan,{
-  day,zone,revision:ledger.revision,profileRevision,elapsedMeals
- })?savedPlan:null);
  async function recordPlan(){
   if(offline||queued||!ready||blocked)return;
   try{
-   const res=await fetch('/api/plan',{method:'POST'});
-   if(res.status===401){await expiredSession();return;}
+   const res=await apiFetch('/api/plan',{method:'POST'});
+   if(accessDenied(res)){await expiredSession();return;}
    if(!res.ok){savedPlan=null;return;}
    const snapshot:RecordedPlan=await res.json();
    if(snapshot.profileRevision>profileRevision){
     savedPlan=null;
-    const response=await fetch('/api/profile');
-    if(response.status===401){await expiredSession();return;}
+    const response=await apiFetch('/api/profile');
+    if(accessDenied(response)){await expiredSession();return;}
     if(!response.ok)throw Error('Unable to refresh household settings');
     const profile:OfflineProfile=await response.json();
     if((profile.revision??0)>profileRevision){
@@ -205,7 +205,16 @@
    if(snapshot.profileRevision===profileRevision)savedPlan=snapshot;
   }catch{savedPlan=null;error='Unable to refresh the plan. Check the connection and household settings.';}
  }
- let recommendation=$derived(recordedPlan?.result??(day?plan({preference,foods,previous:savedPlan?.day===day&&savedPlan.zone===zone&&savedPlan.result.feasible?savedPlan.result.items:undefined,target:savedTarget?.source?savedTarget:null,history:dailyHistory(records,visibleDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals}):null));
+ let currentPlan=$derived(displayedPlan(
+  {day,zone,revision:ledger.revision,profileRevision,elapsedMeals},
+  savedPlan,{ready,blocked,offline,queued},
+  previous=>plan({
+   preference,foods,previous,target:savedTarget?.source?savedTarget:null,
+   history:dailyHistory(records,visibleDays,zone,day,7),day,treatLimit:savedLimit,served:today,carryover,elapsedMeals
+  })
+ ));
+ let recordedPlan=$derived(currentPlan?.recorded);
+ let recommendation=$derived(currentPlan?.result);
  let held=$state<FoodRecord|null>(null);
  let fraction=$state(0);
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -214,13 +223,12 @@
  let startX=0,startY=0,suppress=false;
  let dial:HTMLElement|undefined=$state(undefined);
  let selected=$state(false);
- let ready=$state(false);
  let syncState=$derived(feedingStatus(ready,blocked,queued,offline,reconnecting));
  let heldCount=$state(0);
  const maxEighths=(r:FoodRecord)=>Math.max(0,Math.min(8,Math.floor(8*(r.offered-r.discarded)/r.offered+1e-9)));
  const initialEighths=(r:FoodRecord)=>Math.min(maxEighths(r),r.consumed===null?8:Math.round(8*r.consumed/r.offered));
  function commitPortion(){if(!held||busy||blocked||!ready||fraction>maxEighths(held))return;const r=held;held=null;void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}
- async function refresh(){
+ async function refresh(bootstrapping=false){
   try{
    const base=confirmed,next=await pullLedger(base);
    const requests=await pending();
@@ -241,12 +249,13 @@
    if(e instanceof SessionExpired){await expiredSession();return;}
    if(e instanceof HistoryDiverged){requireRecovery(e);return;}
    if(e instanceof SyncConflict){syncError='Pending records require review.';return;}
+   if(bootstrapping)throw e;
    offline=true;syncError=String(e);
   }
  }
  let trends=$derived(day?historyTrends(records,visibleDays,zone,day):[]);
  async function updateHistory(res:Response){
-  if(res.status===401){await expiredSession();return;}
+  if(accessDenied(res)){await expiredSession();return;}
   if(!res.ok)return;
   const dates=await res.json() as string[];
   if(dates.length!==completeDays.length||dates.some((date,i)=>date!==completeDays[i])){
@@ -255,7 +264,7 @@
   }
  }
  async function loadHistory(){
-  const response=await fetch('/api/history');
+  const response=await apiFetch('/api/history');
   await updateHistory(response);
   if(response.ok){
    try{await careJournal.sync(response.headers.get('x-petigree-care-version'));}
@@ -284,7 +293,7 @@
    await careJournal.apply(careResponse,epoch);
    await loadHistory();
    if(endingSession)return;
-   await refresh();
+   await refresh(true);
    if(endingSession||recovery)return;
    ready=day!=='';
    // refresh and updateHistory already persist ledger and date changes.
@@ -293,8 +302,14 @@
    if(e instanceof SessionExpired){await expiredSession();return;}
    if(e instanceof HistoryDiverged){requireRecovery(e);return;}
    if(endingSession||recovery)return;
-   const cached=await readSnapshot<OfflineProfile>();
-   if(!cached){error=String(e);return;}
+   offline=true;
+   // A failed refresh must never replace a newer open ledger with an older
+   // snapshot. Only a cold start needs to reconstruct the offline view.
+   if(ready)return;
+   let cached;
+   try{cached=await readSnapshot<OfflineProfile>();}
+   catch{error='Device storage unavailable. Restore browser storage access to resume recording.';return;}
+   if(!cached){syncError='No current offline copy. Reconnect to load feeding records.';return;}
    if(!access.limit(cached.expires))return;
    trustedDevice=true;snapshotExpiry=cached.expires;offline=true;
    applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;
@@ -342,6 +357,7 @@
    const requests=await pending();
    queued=requests.length;
    await drainQueue(requests);
+   if(endingSession)return;
    await refresh();
    if(!endingSession&&!recovery){await loadHistory();await recordPlan();}
   }catch(e){await deliveryFailure(e);}
@@ -351,8 +367,8 @@
   if(!blocked||recovery||busy||!ready||!navigator.onLine)return;
   busy=true;
   try{
-   const response=await fetch('/api/ledger');
-   if(response.status===401){await expiredSession();return;}
+   const response=await apiFetch('/api/ledger');
+   if(accessDenied(response)){await expiredSession();return;}
    if(!response.ok)throw Error('Server unavailable. Pending records retained.');
    const base=checkHistory(confirmed,await response.json() as Ledger);
    const entries=await pending();
@@ -369,8 +385,8 @@
   try{
    await withQueueLock(async()=>{
     if(endingSession)return;
-    const response=await fetch('/api/ledger');
-    if(response.status===401){await expiredSession();return;}
+    const response=await apiFetch('/api/ledger');
+    if(accessDenied(response)){await expiredSession();return;}
     if(!response.ok)throw Error('Server unavailable. Pending records retained.');
     const latest=checkHistory(current.base,await response.json() as Ledger);
     if(latest.generation!==current.base.generation||latest.revision!==current.base.revision)
@@ -404,7 +420,7 @@
    if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');}
   });
   busy=true;
-  void loadSettings().finally(()=>{busy=false;}).then(flush);
+  void loadSettings().finally(()=>{busy=false;}).then(()=>{if(ready&&!offline)void flush();});
   const sync=()=>{if(blocked)void refreshBlocked();else void flush();};
   const stop=watchConnection({
    tick(){
@@ -414,7 +430,11 @@
      trustedDevice=false;snapshotExpiry=0;void readSnapshot();
      if(offline||!navigator.onLine){ready=false;location.replace('/offline-shell');return;}
     }
-    sync();
+    // An unreachable proxy may leave navigator.onLine true. Check access
+    // without disabling the feeding controls on every failed poll.
+    if(ready&&offline){
+     if(!busy)void access.verify().then(ok=>{if(ok&&offline)sync();});
+    }else sync();
    },
    disconnected(){offline=true;reconnecting=false;},
    reconnected(){offline=true;void access.verify();sync();},
@@ -430,14 +450,19 @@
   if(!access.check()||!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
   try{
-   const next=preview(ledger,request);
-   await enqueue(request,confirmed);
+   let next:Ledger;
+   try{next=preview(ledger,request);}
+   catch(e){error='Feeding change not saved. '+String(e);return;}
+   try{await enqueue(request,confirmed);}
+   catch{
+    error='Feeding change not saved. Check device storage and try again.';
+    return;
+   }
    queued++;ledger=next;
-   if(navigator.onLine)await drainQueue(await pending());
+   if(!offline&&navigator.onLine&&access.check())await drainQueue(await pending());
    else offline=true;
   }catch(e){
-   if(queued)await deliveryFailure(e);
-   else error=String(e);
+   await deliveryFailure(e);
   }
   finally{busy=false;}
  }
@@ -510,16 +535,20 @@
  <p id="adjustment-keyboard-help" class="sr-only">Use Shift+F10 or the Journal to adjust consumption without holding.</p>
  <header><CatSprite/><h1>Petigree <small>{petName}</small></h1><span>{day}</span></header>
  <div class="sync" class:attention={blocked} role="status" aria-atomic="true">Feeding · <b>{syncState}</b></div>
- {#if offline}<p role="status">Offline. Feeding changes are pending until server confirmation. Care documents and settings require a connection.</p>{/if}
+ {#if offline&&ready}<p role="status">Offline. Feeding changes are pending until server confirmation. Care documents and settings require a connection.</p>{/if}
  {#if syncError}<p role="alert">{syncError}</p>{/if}
  {#if error}<p role="alert">{error}</p>{/if}
  {#if queued&&!recovery}<section role="status">{queued} pending record(s). {#if blocked}<button disabled={busy||!!pendingReview} onclick={retryReviewed}>Review pending entries</button>{:else}<button onclick={flush} disabled={busy}>Retry sync</button>{/if}</section>{/if}
  {#if pendingReview}<PendingReview base={pendingReview.base} entries={pendingReview.entries} {busy} {zone} onApply={applyPendingReview} onCancel={()=>{pendingReview=null;}}/>{/if}
  {#if tab==='Feeding'}
- {#if ready}<FeedingRecap {records} {day} {zone}/>{/if}
+ {#if blocked}
+ <p role="status">Totals and planning paused until feeding history is reconciled.</p>
+ {:else if ready}
+ <FeedingRecap {records} {day} {zone}/>
  <section class="summary"><div><small>Observed</small><strong>{totals.observed.toFixed(1)}</strong></div><div><small>Assumed</small><strong>{totals.assumed.toFixed(1)}</strong></div><div><small>Available</small><strong>{(totals.outstanding+priorDry.outstanding).toFixed(1)}</strong></div><p>kcal · {totals.unknownEnergyCount+priorDry.unknownEnergyCount} unknown-energy servings</p>
  {#if carryover.length}<p>Available includes {priorDry.outstanding.toFixed(1)} known kcal of dry food carried over from earlier days.{priorDry.unknownEnergyCount?' Some carryover energy is unknown.':''}</p>{/if}</section>
- {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if recordedPlan}<small>Recorded plan: {new Date(recordedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview; not yet recorded.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
+ {#if recommendation}<section><h2>Remaining-day plan reference</h2><p>{recommendation.kcal===null?'Energy unavailable':recommendation.kcal.toFixed(1)+' kcal'} · {recommendation.feasible?'Within configured objectives':'Review needed'}</p><small>Projected full-day energy including reserved prior servings. Not a prescribed allowance.</small>{#if recordedPlan}<small>Recorded plan: {new Date(recordedPlan.createdAt).toLocaleString()}</small>{:else}<small>Local preview awaiting confirmation.</small>{/if}{#each recommendation.reasons as reason}<p>{reason}</p>{/each}</section>{/if}
+ {/if}
  {#each meals as meal}
  <section><h2>{names[meal]}</h2>{#if meal!=='bonus'}<small>{mealWindows[meal].start} to {mealWindows[meal].end}</small>{/if}<div class="foods">
  {#each allowedCategories[meal] as category}

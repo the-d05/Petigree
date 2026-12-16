@@ -1,3 +1,11 @@
+# Gateway outage and interrupted feeding recovery, December 16, 2026
+
+[b295091](https://github.com/the-d05/Petigree/commit/b295091161a87c4b8ba9a7045430a63d7d62dd77) passed [all three hosted jobs](https://github.com/the-d05/Petigree/actions/runs/49851131359). Check A09.03 on the replacement revision in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation).
+
+[Outage handling](household-sync.md#gateway-outages-and-stalled-requests) now covers a responsive gateway with an unavailable backend, a partially delivered shell and a committed feeding whose acknowledgment stalls. A refused local save is reported separately from pending changes. Totals and plans pause when feeding history cannot be reconciled. The local synthetic checks passed 166 tests, type checking, production build and Chromium feeding, household, gateway and midnight workflows.
+
+The [matrix](acceptance.csv) has 175 tested of 183 mandatory criteria before checking A09.03. The seven remaining device, household, staging and artwork criteria are independent of that check. See the [release gates](implementation-gates.md) and [remaining work](completion-backlog.md). No household data, artwork changes or deployment.
+
 # Recovery after reauthentication and database verification, December 16, 2026
 
 [ee76286](https://github.com/the-d05/Petigree/commit/ee762864c455622e66b52ae593440b733f889f8a) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49808314684). Confirm A09.03 on the new revision in [Actions](https://github.com/the-d05/Petigree/actions/workflows/ci.yml?query=branch%3Adevelopment%2Fdomain-foundation).

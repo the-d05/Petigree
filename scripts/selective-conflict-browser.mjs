@@ -49,6 +49,10 @@ export async function testSelectiveConflict(browser,origin,password){
   const review=page.getByRole('button',{name:'Review pending entries'});
   await review.waitFor({timeout:15000});
   await page.getByText('Review required',{exact:true}).waitFor();
+  await page.getByText(/Totals and planning paused/).waitFor();
+  assert.equal(await page.locator('.summary').count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Remaining-day plan reference'}).count(),0);
+  assert.equal(await page.locator('.food').filter({hasText:'Suggested'}).count(),0);
   await review.click();
   const region=page.getByRole('region',{name:'Review pending feeding records'});
   await region.getByRole('alert').filter({hasText:'Serving predates a later serving'}).waitFor();
@@ -93,6 +97,8 @@ export async function testSelectiveConflict(browser,origin,password){
   page.once('dialog',dialog=>dialog.accept());
   await apply.click();
   await page.getByRole('status').filter({hasText:'pending record(s)'}).waitFor({state:'detached',timeout:15000});
+  await page.locator('.summary').waitFor();
+  await page.getByRole('heading',{name:'Remaining-day plan reference'}).waitFor();
   const after=await read();
   assert.equal(after.revision,server.revision+1);
   assert(after.events.some(e=>e.id===good.eventId));
