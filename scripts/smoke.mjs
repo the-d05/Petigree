@@ -1,3 +1,4 @@
+import {testBackupCycle} from './backup-cycle-test.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,rm,readFile,writeFile,copyFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -101,6 +102,7 @@ try{
  assert.equal(restored.prepare('SELECT revision FROM ledger_state').get().revision,2);}finally{restored.close();}
  const snapshotPath=join(dir,'backup.sqlite');
  const snapshotBytes=await readFile(snapshotPath);
+ await testBackupCycle(dir,db,snapshotPath);
  assert.equal((await stat(snapshotPath)).mode&0o777,0o600);
  function refuseBackup(target,source=db){
   const result=spawnSync(process.execPath,['scripts/backup.mjs',target],{env:{...process.env,PETIGREE_DB:source}});

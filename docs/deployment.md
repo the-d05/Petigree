@@ -24,3 +24,5 @@ After building, run `node scripts/https-smoke.mjs` on a test machine with OpenSS
 
 ## Candidate handoff
 See [the pinned application and CI evidence](release-candidate.md) and [Proxmox staging and rollback](staging.md). Use a new backup filename each time on a private local filesystem supporting hard links. No deployment or production data use until external gates and authorization are resolved. Do not copy node_modules from CI; build with the committed lock and install production-only dependencies for runtime.
+
+See [scheduled backups](scheduled-backups.md) for the optional unprivileged service and timer, verification, retention and failure handling. Automatic deletion defaults to disabled.

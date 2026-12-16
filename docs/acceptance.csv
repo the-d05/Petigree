@@ -114,7 +114,7 @@ A09.02,A09,No reported production vulnerabilities,package.json,tested,npm audit 
 A08.04,A08,An existing snapshot cannot be replaced by a second backup,backup.mjs,unverified,rename overwrote existing destinations,tested,smoke.mjs EEXIST and byte comparison
 A08.05,A08,Reject an orphaned WAL at the destination,backup.mjs,unverified,stale sidecar risk,tested,smoke.mjs preserved WAL sentinel and absent destination
 A08.06,A08,Reject future schema without publishing a snapshot,backup.mjs,unverified,schema not checked,tested,smoke.mjs schema 2 refusal
-A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,"Replacement application requires hosted verification. Previous validation at 7c00db4 run 116."
+A09.03,A09,Hosted validation succeeds on published SHA,ci.yml,unverified,exact candidate run required,unverified,"Replacement application requires hosted verification. Synchronization changes passed f7b3cb1 run 49689950195. Backup cycle requires new CI evidence."
 A10.01,A10,Reduced-motion preference disables blink,CatSprite.svelte,unverified,reduced-motion assertion missing,tested,visual.mjs
 A10.02,A10,Distinct original pixel sprites and legible state cues,FoodSprite.svelte,unverified,visual review required,tested,visual-review.md and visual.mjs
 A11.01,A11,No mandatory remote service or telemetry,src,unverified,egress audit required,tested,qualification.md source and tracked asset review
@@ -141,3 +141,5 @@ N06.04,N06,Reserve only outstanding prior dry energy once without increasing obs
 A05.05,A05,Selective review rejects changed queue or server state without deleting unrelated records,PendingReview.svelte and outbox.ts,gap,Batch-only review,tested,"Run 115 at 288f355 passed stale full-queue and server revision rejection without deletion"
 A04.03,A04,Incremental polling and acknowledgments preserve ledger state and generation,domain/sync.ts and store.ts,gap,Full ledger every poll,tested,"sync.test.ts and browser.mjs verify no-change response, compound replay, restart, rollback, reset and two clients"
 N07.03,N07,Completeness and plan caches invalidate on edits and local calendar transitions,completeness.ts and plan-store.ts,gap,Repeated history scans,tested,"sync.test.ts covers DST, windows, rollback, undo, erase and mark changes"
+A08.07,A08,Verify a separate session-free copy with event replay and attachment checks before scheduled publication,backup-cycle.mjs,gap,Only manual snapshots,tested,"Local smoke.mjs and backup-cycle-test.mjs verify recovery and corrupt event, record and document refusals"
+A08.08,A08,Rotate only eligible verified snapshots after successful publication and report failure,backup-cycle.mjs,gap,No automatic retention support,tested,"Local backup-cycle-test.mjs covers expiry, no expiry, prior copy preservation, invalid policy, sidecars, checksum mismatch and failure stage"

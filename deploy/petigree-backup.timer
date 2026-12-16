@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily verified Petigree backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+Unit=petigree-backup.service
+
+[Install]
+WantedBy=timers.target
