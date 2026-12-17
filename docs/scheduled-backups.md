@@ -24,3 +24,20 @@ Rotation runs only after successful verification and publication. It applies onl
 ## Automated evidence
 
 Run node scripts/smoke.mjs after building. It executes [the scheduled-cycle regression](../scripts/backup-cycle-test.mjs) against a synthetic service, including corrupt event and attachment data, inconsistent materialized records, invalid configuration, private modes, symlinks, unowned names, expiry, sidecar and checksum refusals, and no automatic deletion by default. The existing fresh-service restore drill exercises the shared snapshot producer. A real timer, host restart, monitoring delivery, storage quota and off-host recovery still require isolated staging.
+
+## Read-only monitoring probe
+
+The runtime includes `scripts/backup-health.mjs`. Run it as the backup service account with the effective archive directory (including any administrator override):
+
+```sh
+sudo -u petigree env PETIGREE_BACKUP_DIR=/var/lib/petigree-backups \
+  /usr/bin/node /opt/petigree/scripts/backup-health.mjs
+```
+
+The default maximum archive age is 36 hours, configurable using PETIGREE_BACKUP_MAX_AGE_HOURS (positive integer hours, 1–9999). Select a threshold appropriate to the actual timer schedule. Exit zero means the newest managed archive passed metadata checks; exit one means the check failed. JSON output reports status and a bounded failure reason without archive paths or household data. A metadata check is not a new SQLite verification or proof of successful timer execution.
+
+Append `--checksum` for a full SHA-256 read of the newest archive. Schedule this less frequently than metadata checks to avoid unnecessary storage reads. A matching filename digest detects accidental corruption, not malicious replacement of both the archive and filename. Use independently held checksums and recovery drills for stronger assurance.
+
+Monitor the systemd service result, timer activity and available storage separately. A fresh archive may exist even if retention subsequently failed. The probe does not detect that condition, missed runs within the freshness window, or off-host backup failures. A concurrent publication or cleanup can cause a transient failure; recheck after the cycle finishes before escalating. No timer, alert destination or monitoring integration is enabled by this documentation.
+
+The probe's synthetic regression cases are included in backup-cycle-test.mjs. Verify the exact candidate's CI result before relying on the probe.
