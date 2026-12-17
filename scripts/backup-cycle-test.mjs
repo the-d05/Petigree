@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {chmod,copyFile,mkdir,readFile,readdir,stat,symlink,writeFile,unlink,link} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,readFile,readdir,stat,symlink,writeFile,unlink,link,statfs} from 'node:fs/promises';
 
 // Use the populated synthetic database already exercised by the HTTP smoke suite.
 export async function testBackupCycle(dir,source,clean){
@@ -22,9 +22,10 @@ export async function testBackupCycle(dir,source,clean){
   assert(!result.stderr.includes(dir));
   return record;
  }
- function health(failure,args=[],hours){
+ function health(failure,args=[],hours,minFree){
   const env={PETIGREE_BACKUP_DIR:root};
   if(hours!==undefined)env.PETIGREE_BACKUP_MAX_AGE_HOURS=hours;
+  if(minFree!==undefined)env.PETIGREE_BACKUP_MIN_FREE_MIB=minFree;
   const result=spawnSync(process.execPath,['scripts/backup-health.mjs',...args],{env,encoding:'utf8',timeout:10000});
   assert.equal(result.status,failure?1:0,JSON.stringify([result.stdout,result.stderr]));
   const record=JSON.parse(failure?result.stderr:result.stdout);
@@ -36,6 +37,8 @@ export async function testBackupCycle(dir,source,clean){
  }
  health('missing');
  health('configuration',[],'0');
+ health('configuration',[],undefined,'0');
+ health('configuration',[],undefined,'1.5');
  const archives=async()=>(await readdir(root)).filter(n=>n.startsWith('petigree-v1-')&&n.endsWith('.sqlite'));
  const bytes=await readFile(clean),hash=createHash('sha256').update(bytes).digest('hex');
  const name=i=>join(root,'petigree-v1-'+(Date.now()-i*86400000)+'-'+hash+'.sqlite');
@@ -75,6 +78,10 @@ export async function testBackupCycle(dir,source,clean){
  assert.equal((await stat(first)).mode&0o777,0o600);
  assert(first.includes(createHash('sha256').update(await readFile(first)).digest('hex')));
  health();
+ const fs=await statfs(root,{bigint:true});
+ const availableMiB=fs.bavail*fs.bsize/1048576n;
+ if(availableMiB>=1n)health(undefined,[],undefined,'1');
+ if(availableMiB<999999999n)health('storage',[],undefined,String(availableMiB+1n));
  health(undefined,['--checksum']);
  await chmod(first,0o644);
  health('archive');
