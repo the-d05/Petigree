@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {chmod,copyFile,mkdir,readFile,readdir,stat,symlink,writeFile,unlink} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,readFile,readdir,stat,symlink,writeFile,unlink,link} from 'node:fs/promises';
 
 // Use the populated synthetic database already exercised by the HTTP smoke suite.
 export async function testBackupCycle(dir,source,clean){
@@ -22,12 +22,27 @@ export async function testBackupCycle(dir,source,clean){
   assert(!result.stderr.includes(dir));
   return record;
  }
+ function health(failure,args=[],hours){
+  const env={PETIGREE_BACKUP_DIR:root};
+  if(hours!==undefined)env.PETIGREE_BACKUP_MAX_AGE_HOURS=hours;
+  const result=spawnSync(process.execPath,['scripts/backup-health.mjs',...args],{env,encoding:'utf8',timeout:10000});
+  assert.equal(result.status,failure?1:0,JSON.stringify([result.stdout,result.stderr]));
+  const record=JSON.parse(failure?result.stderr:result.stdout);
+  assert.equal(record.event,'petigree_backup_health');
+  assert.equal(record.status,failure?'failed':'ok');
+  if(failure)assert.equal(record.reason,failure);
+  else assert.equal(record.checksumChecked,args.includes('--checksum'));
+  assert(!result.stderr.includes(dir));
+ }
+ health('missing');
+ health('configuration',[],'0');
  const archives=async()=>(await readdir(root)).filter(n=>n.startsWith('petigree-v1-')&&n.endsWith('.sqlite'));
  const bytes=await readFile(clean),hash=createHash('sha256').update(bytes).digest('hex');
  const name=i=>join(root,'petigree-v1-'+(Date.now()-i*86400000)+'-'+hash+'.sqlite');
  const old=name(90),prior=name(60),unmanaged=join(root,'manual.sqlite'),alias=name(120);
  for(const file of [old,prior,unmanaged])await copyFile(clean,file);
  await symlink(unmanaged,alias);
+ health('stale');
  cycle(source,'0','configuration');
  cycle(source,'-1','configuration');
  await chmod(root,0o755);
@@ -59,6 +74,23 @@ export async function testBackupCycle(dir,source,clean){
  assert(first);
  assert.equal((await stat(first)).mode&0o777,0o600);
  assert(first.includes(createHash('sha256').update(await readFile(first)).digest('hex')));
+ health();
+ health(undefined,['--checksum']);
+ await chmod(first,0o644);
+ health('archive');
+ await chmod(first,0o600);
+ const extra=join(root,'extra-link');
+ await link(first,extra);
+ health('archive');
+ await unlink(extra);
+ await writeFile(first+'-wal','sidecar');
+ health('sidecar');
+ await unlink(first+'-wal');
+ const original=await readFile(first);
+ await writeFile(first,'corrupt');
+ health('checksum',['--checksum']);
+ await writeFile(first,original);
+ health(undefined,['--checksum']);
  const restored=new DatabaseSync(first,{readOnly:true});
  try{
   assert.equal(restored.prepare("SELECT count(*) n FROM settings WHERE key='sessions'").get().n,0);
