@@ -5,7 +5,10 @@ import {keys,options,type Observation} from './observation';
 export const pageSize=25;
 export function servingHistory(records:readonly FoodRecord[],zone:string,date:string){
  const selected=date?records.filter(r=>localDay(r.servedAt,zone)===date):[...records];
- return selected.sort((a,b)=>Date.parse(b.servedAt)-Date.parse(a.servedAt)||a.id.localeCompare(b.id));
+ // Parse once per selected record rather than twice per sort comparison.
+ return selected.map(record=>({record,time:Date.parse(record.servedAt)}))
+  .sort((a,b)=>b.time-a.time||a.record.id.localeCompare(b.record.id))
+  .map(entry=>entry.record);
 }
 export function historyPage(records:readonly FoodRecord[],requested:number){
  const last=Math.max(0,Math.ceil(records.length/pageSize)-1);
