@@ -41,3 +41,18 @@ Append `--checksum` for a full SHA-256 read of the newest archive. Schedule this
 Monitor the systemd service result, timer activity and available storage separately. A fresh archive may exist even if retention subsequently failed. The probe does not detect that condition, missed runs within the freshness window, or off-host backup failures. A concurrent publication or cleanup can cause a transient failure; recheck after the cycle finishes before escalating. No timer, alert destination or monitoring integration is enabled by this documentation.
 
 The probe's synthetic regression cases are included in backup-cycle-test.mjs. Verify the exact candidate's CI result before relying on the probe.
+
+### Storage and scheduler monitoring
+
+Set PETIGREE_BACKUP_MIN_FREE_MIB to enable a minimum available-space check (integer MiB, 1–999999999). The default is disabled. Allow space for at least the next snapshot and its separate recovery copy, expected database growth, temporary SQLite files and a safety margin. Rotation happens after publication, so do not count space from anticipated deletions. The threshold measures filesystem availability, not Proxmox thin-pool capacity, quotas or guaranteed future allocation. Monitor those separately.
+
+On the systemd target, inspect the scheduler and last execution independently:
+
+```sh
+systemctl is-enabled petigree-backup.timer
+systemctl is-active petigree-backup.timer
+systemctl show petigree-backup.service -p Result -p ExecMainStatus -p ActiveState
+systemctl list-timers --all petigree-backup.timer
+```
+
+An inactive oneshot service is normal after successful completion; do not use service inactivity alone as an alarm. A failed Result, disabled or inactive timer, missing expected next activation, or stale archive warrants investigation. A successful service result alone is not proof that a backup has ever run. During an active cycle, defer final outcome evaluation until it finishes. Check the journal locally for startup, lock or timeout failures; do not export raw journal contents to external monitoring systems without review. These commands are read-only and do not enable the timer or install an alerting service.
