@@ -3,7 +3,7 @@
 set -euo pipefail
 export LC_ALL=C
 umask 022
-inputs=(build server.mjs package.json package-lock.json scripts/backup.mjs scripts/backup-cycle.mjs scripts/verify-ledger.mjs scripts/check-runtime.mjs)
+inputs=(build server.mjs package.json package-lock.json scripts/backup.mjs scripts/backup-cycle.mjs scripts/backup-health.mjs scripts/verify-ledger.mjs scripts/check-runtime.mjs)
 test -f build/index.js
 if [[ -n $(find "${inputs[@]}" ! -type f ! -type d -print -quit) ]]; then
   echo 'Unexpected runtime file type' >&2
