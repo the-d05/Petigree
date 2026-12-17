@@ -32,3 +32,18 @@ it('pages stable serving IDs by instant and applies the household date before pa
  expect(servingHistory(rows,zone,'2024-03-09')).toEqual([base]);
  expect(historyPage([],2)).toMatchObject({index:0,last:0,items:[]});
 });
+
+it('matches the previous history comparator for long mixed-offset histories without mutating input',()=>{
+ const rows=Array.from({length:36530},(_,i)=>({
+  id:String(i).padStart(6,'0'),
+  servedAt:new Date(Date.UTC(2015,0,1)+((i*7919)%36530)*21600000).toISOString()
+ } as FoodRecord));
+ rows.push({...rows[0],id:'tie-z',servedAt:'2014-12-31T19:00:00-05:00'},
+  {...rows[0],id:'tie-a'});
+ const original=[...rows];
+ const reference=[...rows].sort((a,b)=>Date.parse(b.servedAt)-Date.parse(a.servedAt)||a.id.localeCompare(b.id));
+ expect(servingHistory(rows,zone,'').map(r=>r.id)).toEqual(reference.map(r=>r.id));
+ expect(rows).toEqual(original);
+ expect(servingHistory(rows,zone,'2014-12-31').map(r=>r.id))
+  .toEqual(reference.filter(r=>r.servedAt===rows[0].servedAt||r.id==='tie-z').map(r=>r.id));
+});
