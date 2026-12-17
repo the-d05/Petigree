@@ -178,9 +178,21 @@
  let treatCount=$state(1);
  let treatMeal=$state<Meal|null>(null);
  // A reconnect can begin between opening a serving dialog and submitting it.
+ let savingDraft=$state(false);
+ let draftError=$state('');
+ function closeDraft(){
+  if(savingDraft)return;
+  draftError='';dryMeal=null;treatMeal=null;held=null;
+ }
+ function focusNotice(node:HTMLElement){
+  queueMicrotask(()=>{if(node.isConnected)node.focus();});
+ }
+ function submitDraft(action:Action){
+  void mutate(action,undefined,true);
+ }
  let servingUnavailable=$derived(!ready||busy||blocked);
  let dryMeal=$state<Meal|null>(null);
- function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||servingUnavailable||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
+ function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||servingUnavailable||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;submitDraft({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});}
  import SettingsEditor from '#lib/components/SettingsEditor.svelte';
  import {SettingsEditor as ProfileEditor, type Product, type SettingsProfile} from '../lib/client/settings-editor.svelte.js';
  const requestPrivate=privateRequest(expiredSession);
@@ -248,7 +260,7 @@
  let heldCount=$state(0);
  const maxEighths=(r:FoodRecord)=>Math.max(0,Math.min(8,Math.floor(8*(r.offered-r.discarded)/r.offered+1e-9)));
  const initialEighths=(r:FoodRecord)=>Math.min(maxEighths(r),r.consumed===null?8:Math.round(8*r.consumed/r.offered));
- function commitPortion(){if(!held||busy||blocked||!ready||fraction>maxEighths(held))return;const r=held;held=null;void mutate({type:'observe',id:r.id,consumed:fraction*r.offered/8});}
+ function commitPortion(){if(!held||busy||blocked||!ready||fraction>maxEighths(held))return;const r=held;submitDraft({type:'observe',id:r.id,consumed:fraction*r.offered/8});}
  async function refresh(bootstrapping=false){
   try{
    const base=confirmed,next=await pullLedger(base);
@@ -512,18 +524,27 @@
    device?.close();device=undefined;
   };
  });
- async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined){
-  if(!access.check()||!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;busy=true;error='';
+ async function mutate(action:Action|undefined=undefined,reverse:string|undefined=undefined,fromDraft=false){
+  if(!access.check()||!ready||busy||blocked||((offline||!navigator.onLine)&&trustedDevice&&snapshotExpiry<=Date.now()))return;
+  busy=true;error='';draftError='';
   const request:Pending={generation:ledger.generation,eventId:crypto.randomUUID(),at:new Date().toISOString(),expected:ledger.revision,action,reverse};
+  function refused(message:string){
+   if(fromDraft)draftError=message;
+   else error=message;
+  }
   try{
    let next:Ledger;
    try{next=preview(ledger,request);}
-   catch(e){error='Feeding change not saved. '+String(e);return;}
+   catch(e){refused('Feeding change not saved. '+String(e));return;}
+   savingDraft=fromDraft;
    try{await enqueue(request,confirmed);}
    catch{
-    error='Feeding change not saved. Check device storage and try again.';
+    refused('Feeding change not saved. Check device storage and try again.');
     return;
-   }
+   }finally{savingDraft=false;}
+   // Only a committed local transaction transfers responsibility to replay.
+   // A later network failure must never invite another copy of this entry.
+   if(fromDraft)closeDraft();
    queued++;ledger=next;
    if(!offline&&navigator.onLine&&access.check())await drainQueue(await pending());
    else offline=true;
@@ -541,7 +562,7 @@
   if(r&&!extra&&meal!=='bonus'){if(r.finalizedAt){keyboardAdjust(r);return;}const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
   void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1});
  }
- function serveTreats(){if(treatMeal===null||servingUnavailable||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});treatMeal=null;}
+ function serveTreats(){if(treatMeal===null||servingUnavailable||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;submitDraft({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});}
  // Keep native scrolling until the hold opens the dial.
  function retainDrag(node:HTMLElement){
   const preventScroll=(event:TouchEvent)=>{if(held&&suppress&&event.cancelable)event.preventDefault();};
@@ -573,14 +594,15 @@
   previousAngle=angle;fraction=Math.min(maxEighths(held),snapRing(ringPosition));selected=true;
  }
  function up(e:PointerEvent){if(e.pointerId!==armedPointer)return;clearHold();if(held){const r=held;if(r.food.category==='chase'){
-   if(selected){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}
+   if(selected){submitDraft({type:'observe',id:r.id,consumed:heldCount});}
    return;
   }if(selected)commitPortion();else held=null;}}
- function cancel(){clearHold();held=null;suppress=true;}
+ function cancel(){clearHold();if(held)closeDraft();suppress=true;}
  function leave(e:PointerEvent){if(!held&&armedPointer===e.pointerId)clearHold();}
  function focusPanel(node:HTMLElement){
   return containFocus(node,()=>{
-   clearHold();dryMeal=null;treatMeal=null;held=null;suppress=false;
+   if(savingDraft)return;
+   clearHold();closeDraft();suppress=false;
   },()=>!!held&&suppress);
  }
  function keyboardAdjust(r:FoodRecord){
@@ -688,7 +710,9 @@
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
 </main>
 {#snippet servingStatus()}
- {#if blocked}<p role="alert">Close this dialog and review pending feeding records before recording.</p>
+ {#if savingDraft}<p tabindex="-1" role="status" use:focusNotice>Saving on this device…</p>
+ {:else if draftError}<p tabindex="-1" role="alert" use:focusNotice>{draftError}</p>
+ {:else if blocked}<p role="alert">Close this dialog and review pending feeding records before recording.</p>
  {:else if !ready||busy}<p role="status">Refreshing feeding records. Wait before recording.</p>{/if}
 {/snippet}
 {#if dryMeal!==null}
@@ -704,11 +728,11 @@
     {#each openDry as r (r.id)}
      <button disabled={servingUnavailable} onclick={()=>{
       if(servingUnavailable)return;
-      dryMeal=null;keyboardAdjust(r);
+      closeDraft();keyboardAdjust(r);
      }}>Reconcile {names[r.meal]} · {new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})} · {r.consumed===null?'Consumption unknown':r.consumed+' of '+r.offered+' observed'}</button>
     {/each}
    {/if}
-   <button onclick={()=>dryMeal=null}>Cancel</button>
+   <button disabled={savingDraft} onclick={closeDraft}>Cancel</button>
   </div>
  </div>
 {/if}
@@ -716,18 +740,19 @@
  <div class="overlay" role="dialog" aria-modal="true" aria-label="Treat count">
   <div use:focusPanel class="dial" role="group" aria-label="Treat count">
    <h2>Record treats · {names[treatMeal]}</h2>
-   <label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label>
+   <label>Pieces (whole count)<input type="number" min="1" step="1" disabled={savingDraft} bind:value={treatCount}/></label>
    {@render servingStatus()}
    <button onclick={serveTreats} disabled={servingUnavailable||!Number.isSafeInteger(treatCount)||treatCount<1}>Record</button>
-   <button onclick={()=>treatMeal=null}>Cancel</button>
+   <button disabled={savingDraft} onclick={closeDraft}>Cancel</button>
   </div>
  </div>
 {/if}
 {#if held}
  <div class="overlay" role="dialog" aria-modal="true" aria-label="Adjust recorded consumption"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
+ {@render servingStatus()}
  <h2>{foodLabels[held.food.category]}</h2><small>{held.offered} offered · {held.consumed===null?'Consumption unknown':held.consumed+' previously recorded'}{held.discarded?' · '+held.discarded+' discarded':''}</small>
- {#if held.food.category==='chase'}<small>Drag up or down to adjust by whole pieces.</small><label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" bind:value={heldCount}/></label><button disabled={!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){held=null;void mutate({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
- <p id="portion-keyboard-help">Select the observed portion, then activate Record observed portion. Close or Escape cancels.</p><label>Accessible portion adjustment<input type="range" min="0" max={maxEighths(held)} step="1" bind:value={fraction} aria-valuetext={fraction+' of 8 eighths, '+(fraction*12.5)+' percent'} aria-describedby="portion-keyboard-help" /></label><button disabled={busy||blocked||!ready||fraction>maxEighths(held)} onclick={commitPortion}>Record observed portion</button>{/if}<button onclick={cancel}>Close</button>{#if !held.finalizedAt||(held.food.category!=='chase'&&(held.unresolved>0||held.confidence==='assumed'))}<button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){held=null;void mutate({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
+ {#if held.food.category==='chase'}<small>Drag up or down to adjust by whole pieces.</small><label>Observed pieces<input type="number" min="0" max={held.offered-held.discarded} step="1" disabled={savingDraft} bind:value={heldCount}/></label><button disabled={servingUnavailable||!Number.isInteger(heldCount)||heldCount<0||heldCount>held.offered-held.discarded} onclick={()=>{const r=held;if(r){submitDraft({type:'observe',id:r.id,consumed:heldCount});}}}>Record observed count</button>{:else}<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="82" fill="none" stroke="#43515e" stroke-width="16"/><circle cx="100" cy="100" r="82" fill="none" stroke="#9ebba0" stroke-width="16" pathLength="8" stroke-dasharray={fraction+' 8'} transform="rotate(-90 100 100)"/><text x="100" y="106" text-anchor="middle" fill="#efdfbb" font-size="25">{fraction}/8</text></svg>
+ <p id="portion-keyboard-help">Select the observed portion, then activate Record observed portion. Close or Escape cancels.</p><label>Accessible portion adjustment<input type="range" min="0" max={maxEighths(held)} step="1" disabled={savingDraft} bind:value={fraction} aria-valuetext={fraction+' of 8 eighths, '+(fraction*12.5)+' percent'} aria-describedby="portion-keyboard-help" /></label><button disabled={busy||blocked||!ready||fraction>maxEighths(held)} onclick={commitPortion}>Record observed portion</button>{/if}<button disabled={savingDraft} onclick={cancel}>Close</button>{#if !held.finalizedAt||(held.food.category!=='chase'&&(held.unresolved>0||held.confidence==='assumed'))}<button disabled={servingUnavailable} onclick={()=>{const r=held;if(r){submitDraft({type:'remove',id:r.id,consumed:null});}}}>Remove, consumption unknown</button><button onclick={()=>{const r=held;if(r){submitDraft({type:'remove',id:r.id,consumed:r.offered*fraction/8});}}} disabled={servingUnavailable||held.food.category==='chase'||held.offered*fraction/8+held.discarded>held.offered}>Remove, record selected portion</button>{/if}
  </div></div>
 {/if}
 {/if}

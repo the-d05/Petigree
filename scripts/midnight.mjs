@@ -1,3 +1,4 @@
+import {localState} from './queued-reconnect.mjs';
 import {checkHistoryReview} from './history-review.mjs';
 import {launchBrowser} from './test-browser.mjs';
 import {spawn} from 'node:child_process';
@@ -68,10 +69,32 @@ try{
   });
   await control.click({trial:true,timeout:15000});
  };
+ // Abort after the object-store add succeeds but before commit. A request
+ // success alone is not proof the user's entry is safe to dismiss.
+ async function abortDraft(dialog,label){
+  const before=await localState(page);
+  await page.evaluate(()=>{
+   const add=IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add=function(...args){
+    if(this.name!=='requests')return add.apply(this,args);
+    IDBObjectStore.prototype.add=add;
+    const request=add.apply(this,args);
+    request.addEventListener('success',()=>this.transaction.abort(),{once:true});
+    return request;
+   };
+  });
+  await button(dialog,label).click();
+  const alert=dialog.getByRole('alert').filter({hasText:'Feeding change not saved'});
+  await alert.waitFor();
+  assert(await alert.evaluate(node=>node===document.activeElement));
+  assert.deepEqual((await localState(page)).ids,before.ids);
+  assert.equal((await get('/api/ledger')).revision,5);
+ }
  const breakfast=page.locator('section').filter({has:page.getByRole('heading',{name:'Breakfast',exact:true})});
  await button(breakfast,'Dry Food serve').click();
  const dry=page.getByRole('dialog',{name:'Dry food serving'});
  await reconnectDuringClick(button(dry,'Add top-up'));
+ await abortDraft(dry,'Add top-up');
  assert(await button(dry,'Replace reconciled food').isDisabled());
  const grazing=(await get('/api/ledger')).records.grazing;
  const when=await page.evaluate(at=>new Date(at).toLocaleString(undefined,{timeZone:'UTC'}),grazing.servedAt);
@@ -79,6 +102,11 @@ try{
  await reconnectDuringClick(reconcile);
  await reconcile.click();
  assert.equal(await page.getByRole('slider',{name:'Accessible portion adjustment'}).inputValue(),'2');
+ const adjustment=page.getByRole('dialog',{name:'Adjust recorded consumption'});
+ const portion=adjustment.getByRole('slider');
+ await portion.fill('3');
+ await abortDraft(adjustment,'Record observed portion');
+ assert.equal(await portion.inputValue(),'3');
  await button(page,'Close').click();
  const lunch=page.locator('section').filter({has:page.getByRole('heading',{name:'Lunch',exact:true})});
  // Closing a correction must not swallow the next keyboard activation.
@@ -88,16 +116,20 @@ try{
  const count=treats.getByLabel('Pieces (whole count)');
  await count.fill('17');
  await reconnectDuringClick(button(treats,'Record'));
+ await abortDraft(treats,'Record');
  assert.equal(await count.inputValue(),'17');
  await button(treats,'Cancel').click();
  assert.equal((await get('/api/ledger')).revision,5);
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:/Finalized.*Paté.*0[.]5/}).click();
+ await abortDraft(adjustment,'Remove, record selected portion');
+ assert.equal(await portion.inputValue(),'4');
  const saved=page.waitForResponse(r=>r.url()===origin+'/api/ledger'&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Remove, record selected portion'}).click();
  assert.equal((await saved).status(),200);
- const {records}=await get('/api/ledger');
+ const {records,revision}=await get('/api/ledger');
+ assert.equal(revision,6);
  assert.equal(records.earlier.unresolved,0);
  assert.equal(records.earlier.discarded,.5);
  assert.equal(records.earlier.consumed,.5);
