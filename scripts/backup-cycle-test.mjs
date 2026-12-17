@@ -36,6 +36,21 @@ export async function testBackupCycle(dir,source,clean){
   assert(!result.stderr.includes(dir));
  }
  health('missing');
+ const future=join(root,'petigree-v1-'+(Date.now()+86400000)+'-'+'0'.repeat(64)+'.sqlite');
+ await writeFile(future,'future',{mode:0o600});
+ health('timestamp');
+ await unlink(future);
+ const fake=join(root,'petigree-v1-'+Date.now()+'-'+'0'.repeat(64)+'.sqlite');
+ await symlink(clean,fake);
+ health('archive');
+ await unlink(fake);
+ await writeFile(fake,'',{mode:0o600});
+ health('archive');
+ await unlink(fake);
+ await chmod(root,0o755);
+ health('directory');
+ await chmod(root,0o700);
+ health('configuration',['--unknown']);
  health('configuration',[],'0');
  health('configuration',[],undefined,'0');
  health('configuration',[],undefined,'1.5');
