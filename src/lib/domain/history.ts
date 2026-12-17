@@ -2,10 +2,11 @@ import {localDay,previousDays} from './calendar';
 import {summarize,rollingTrend,type Serving} from './nutrition';
 /** Completeness is explicitly attested; absence of records is never a zero-intake day. */
 export function dailyHistory(records:readonly Serving[],completeDays:readonly string[],zone:string,day:string,count:number){
+ const days=previousDays(day,count),wanted=new Set(days);
  const grouped=new Map<string,Serving[]>();
- for(const r of records){const key=localDay(r.servedAt,zone);const group=grouped.get(key)??[];group.push(r);grouped.set(key,group);}
+ for(const r of records){const key=localDay(r.servedAt,zone);if(!wanted.has(key))continue;const group=grouped.get(key)??[];group.push(r);grouped.set(key,group);}
  const marked=new Set(completeDays);
- return previousDays(day,count).map(key=>{
+ return days.map(key=>{
   const entries=grouped.get(key)??[],total=summarize(entries);
   return {day:key,recorded:entries.length>0,estimated:entries.some(r=>r.confidence==='assumed'),completeLog:marked.has(key)&&entries.length>0,reliable:entries.length>0&&total.reliable,kcal:total.kcal,supplemental:total.supplemental};
  });
