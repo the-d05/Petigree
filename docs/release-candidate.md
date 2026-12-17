@@ -1,3 +1,7 @@
+# Shared tablet Journal review, December 16, 2026
+
+The [5eef97e workflow](https://github.com/the-d05/Petigree/actions/runs/49922458012) passed validation, Firefox and WebKit. Its package predates [offline confirmation ordering](household-sync.md#journal-confirmations-on-a-shared-tablet). The new merge tests exercise both arrival orders, a later feeding change and a settings change. The browser scenario reads the trusted IndexedDB copy after each Journal decision. Check the branch workflow for this revision before trial use. Physical offline launch and restore reconciliation remain open.
+
 # Past log review and plan continuity, December 16, 2026
 
 The preceding [5a97978](https://github.com/the-d05/Petigree/commit/5a979788d61450d0527b46a6f29e5f10de9e1065) passed [all three jobs](https://github.com/the-d05/Petigree/actions/runs/49920461340). Two new tests reproduced a stale confirmation succeeding after a correction and a server plan retaining portions from a superseded settings revision. Both pass with the [updated history checks](household-sync.md#review-a-past-log-on-two-devices) and version 7 plan inputs. Existing archives are preserved.

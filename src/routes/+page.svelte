@@ -37,7 +37,7 @@
  import {dryCarryover,dailyHistory,historyTrends,describePeriod} from '#lib/domain/history';
  import {plan} from '#lib/domain/planner';
  import {localDay} from '#lib/domain/calendar';
- import {historyHeader,matchesHistory} from '#lib/domain/history-review';
+ import {historyHeader,matchesHistory,historySequenceHeader,readHistorySequence} from '#lib/domain/history-review';
  import {unaffectedDays} from '#lib/domain/attestations';
  let ledger:Ledger=$state.raw(emptyLedger());
  let tab=$state('Feeding');
@@ -57,13 +57,14 @@
  async function cacheFeeding(optInDeadline=0){
   const expires=optInDeadline||snapshotExpiry;
   if((!optInDeadline&&!trustedDevice)||!expires||expires<=Date.now())return false;
-  return saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:confirmed,completeDays:[...completeDays],expires},!!optInDeadline);
+  return saveSnapshot({profile:{preference:JSON.parse(JSON.stringify(preference)),revision:profileRevision,foods:JSON.parse(JSON.stringify(foods)),zone,name:petName,target:savedTarget?JSON.parse(JSON.stringify(savedTarget)):null,treatLimit:savedLimit,mealWindows:JSON.parse(JSON.stringify(mealWindows))},ledger:confirmed,completeDays:[...completeDays],historySequence,expires},!!optInDeadline);
  }
  function forgetMissingCopy(deadline:number){
   if(snapshotExpiry!==deadline)return;
   trustedDevice=false;snapshotExpiry=0;
  }
  function applyProfile(profile:OfflineProfile){
+  if(profileRevision!==(profile.revision??0)){completeDays=[];historyStamp=null;}
   savedPlan=null;
   preference=profile.preference??{};profileRevision=profile.revision??0;
   mealWindows=profile.mealWindows??defaultWindows;foods=profile.foods;
@@ -166,6 +167,7 @@
  }
  let historyDay=$state('');
  let historyStamp=$state<string|null>(null);
+ let historySequence=$state<number>();
  let historyNotice=$state('');
  let historyAvailable=$derived(ready&&!offline&&!blocked&&!queued&&ledger.revision===confirmed.revision&&matchesHistory(historyStamp,confirmed.revision,profileRevision));
  let zone=$state('America/New_York');
@@ -215,7 +217,7 @@
     const profile:OfflineProfile=await response.json();
     if((profile.revision??0)>profileRevision){
      // Draft fields are separate. Never replace edits in an open form.
-     applyProfile(profile);updateClock();completeDays=[];
+     applyProfile(profile);updateClock();
      await loadHistory();await cacheFeeding();
     }
    }
@@ -276,12 +278,26 @@
   if(!res.ok){historyStamp=null;return;}
   const dates=await res.json() as string[];
   const stamp=res.headers.get(historyHeader);
-  if(endingSession||!matchesHistory(stamp,confirmed.revision,profileRevision)){
-   historyStamp=null;
+  if(endingSession)return;
+  const sequence=readHistorySequence(res.headers.get(historySequenceHeader));
+  if(sequence===undefined||sequence<(historySequence??0)){
+   historyStamp=null;completeDays=[];savedPlan=null;
+   historyNotice='Journal confirmations could not be verified. Refresh before relying on this day.';
    return;
   }
-  historyStamp=stamp;
-  if(dates.length!==completeDays.length||dates.some((date,i)=>date!==completeDays[i])){
+  if(!matchesHistory(stamp,confirmed.revision,profileRevision)){
+   historyStamp=null;
+   // A newer clear still supersedes old confirmations even when a
+   // concurrent feeding edit prevents applying the returned dates.
+   if(sequence!==historySequence){
+    historySequence=sequence;completeDays=[];savedPlan=null;
+    if(ready)await cacheFeeding();
+   }
+   return;
+  }
+  const changed=historySequence!==sequence;
+  historyStamp=stamp;historySequence=sequence;
+  if(changed||dates.length!==completeDays.length||dates.some((date,i)=>date!==completeDays[i])){
    completeDays=dates;savedPlan=null;
    if(ready)await cacheFeeding();
   }
@@ -323,7 +339,10 @@
    const cached=!ready&&navigator.onLine?await readSnapshot<OfflineProfile>():undefined;
    if(cached){
     trustedDevice=true;snapshotExpiry=cached.expires;
-    if(!ready&&confirmed.revision===0)confirmed=cached.ledger;
+    if(!ready&&confirmed.revision===0){
+     confirmed=cached.ledger;
+     historySequence=cached.historySequence;
+    }
    }
    const loaded=ready,priorRevision=profileRevision;
    const epoch=careJournal.beginRefresh(),requestedAt=Date.now();
@@ -361,7 +380,8 @@
    if(!cached){syncError='No current offline copy. Reconnect to load feeding records.';return;}
    if(!access.limit(cached.expires))return;
    trustedDevice=true;snapshotExpiry=cached.expires;offline=true;
-   applyProfile(cached.profile);confirmed=cached.ledger;completeDays=cached.completeDays;
+   applyProfile(cached.profile);confirmed=cached.ledger;historySequence=cached.historySequence;
+   completeDays=historySequence===undefined?[]:cached.completeDays;
    try{project(await pending());}catch(e){if(e instanceof HistoryDiverged)requireRecovery(e);else blocked=true;ledger=confirmed;}
    ready=true;updateClock();
   }
@@ -371,7 +391,6 @@
   if(profile.revision>profileRevision){
    applyProfile(profile);
    updateClock();
-   completeDays=[];
    void cacheFeeding().then(()=>loadHistory()).catch(()=>{
     error='Settings refreshed. Reconnect to verify the offline copy and activity history.';
    });

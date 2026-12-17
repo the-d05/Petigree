@@ -94,7 +94,7 @@ export async function deliverBatch(batch:Pending[],base?:Ledger,successors:Pendi
  return ledger;
 }
 
-export interface OfflineSnapshot<P>{sessionBound?:true;profile:P;ledger:Ledger;completeDays:string[];expires:number}
+export interface OfflineSnapshot<P>{sessionBound?:true;historySequence?:number;profile:P;ledger:Ledger;completeDays:string[];expires:number}
 type TrustedCopy=OfflineSnapshot<{zone:string;revision?:number}>;
 
 // Never create or renew device trust as a side effect of a server response.
@@ -172,14 +172,15 @@ export function mayRefresh(current:OfflineSnapshot<unknown>|undefined,next:Offli
 }
 // Ledger and profile can advance independently on different tabs. Protect both
 // revision counters, and never carry an attestation across a mismatched pair.
-type CachedProfile={revision?:number};
+type CachedProfile={revision?:number;zone?:string};
 export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P>|undefined,next:OfflineSnapshot<P>,enable=false){
+ const order=(next.historySequence??-1)-(current?.historySequence??-1);
  if(enable){
   if(!mayRefresh(current,next,true))return;
   // Another tab may have opted in or acknowledged a write after this tab's
   // refresh. Even explicit consent cannot replace newer or divergent data.
   if(current&&usableSnapshot(current)){
-   if(current.ledger.revision>next.ledger.revision||
+   if(order<0||current.ledger.revision>next.ledger.revision||
       (current.profile.revision??0)>(next.profile.revision??0))return;
    checkHistory(current.ledger,next.ledger);
   }
@@ -191,9 +192,18 @@ export function mergeSnapshot<P extends CachedProfile>(current:OfflineSnapshot<P
  if(olderLedger)checkHistory(next.ledger,current.ledger);
  else checkHistory(current.ledger,next.ledger);
  const profileDelta=(next.profile.revision??0)-(current.profile.revision??0);
- if(olderLedger)return profileDelta>0?{...current,profile:next.profile,completeDays:[]}:undefined;
- if(profileDelta<0)return next.ledger.revision>current.ledger.revision?{...next,profile:current.profile,completeDays:[]}:undefined;
- return next;
+ // Pick the latest ledger and profile independently. Keep the journal
+ // watermark even when the corresponding dates must be invalidated.
+ const ledgerDelta=next.ledger.revision-current.ledger.revision;
+ if(ledgerDelta>=0&&profileDelta>=0&&order>=0)return next;
+ if(ledgerDelta<=0&&profileDelta<=0&&order<=0)return;
+ const ledger=olderLedger?current.ledger:next.ledger;
+ const profile=profileDelta<0?current.profile:next.profile;
+ const journal=order<0?current:next;
+ const sameProfile=(journal.profile.revision??0)===(profile.revision??0);
+ const completeDays=sameProfile&&profile.zone
+  ?unaffectedDays(journal.completeDays,journal.ledger,ledger,profile.zone):[];
+ return {...journal,ledger,profile,completeDays};
 }
 export function saveSnapshot<P extends CachedProfile>(value:OfflineSnapshot<P>,enable=false){
  return guarded('snapshot',s=>s.get('feeding'),(store,current)=>{

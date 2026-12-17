@@ -167,3 +167,32 @@ it('cannot roll back a newer trusted tab when a delayed opt-in finishes',()=>{
  expect(mergeSnapshot({...saved,expires:0},next,true)).toBe(next);
  expect(mergeSnapshot(undefined,next,true)).toBe(next);
 });
+
+it('never restores a cleared day when a delayed tab saves the same ledger and settings',()=>{
+ const saved={sessionBound:true as const,ledger:emptyLedger(),profile:{revision:2,zone:'UTC'},
+  expires:Date.now()+60000,completeDays:[] as string[],historySequence:2};
+ const stale={...saved,completeDays:['2026-01-01'],historySequence:1};
+ expect(mergeSnapshot(saved,stale)??saved).toEqual(saved);
+ expect(mergeSnapshot(stale,saved)).toEqual(saved);
+ expect(mergeSnapshot(saved,stale,true)).toBeUndefined();
+ expect(mergeSnapshot(saved,{...stale,historySequence:undefined})??saved).toEqual(saved);
+ const advanced={...stale,ledger:{...stale.ledger,revision:1}};
+ expect(mergeSnapshot(saved,advanced)).toEqual({...saved,ledger:advanced.ledger});
+ expect(mergeSnapshot(advanced,saved)).toEqual({...saved,ledger:advanced.ledger});
+});
+
+it('keeps only unaffected confirmations when ledger and journal updates cross',()=>{
+ const action={type:'serve' as const,id:'a',petId:'default',meal:'breakfast' as const,offered:1,
+  food:{id:'v',category:'pate' as const,verified:true,adequacy:'complete' as const,kcalPerServing:30}};
+ const base=emptyLedger();
+ const journal={sessionBound:true as const,ledger:base,profile:{revision:1,zone:'UTC'},
+  expires:Date.now()+60000,completeDays:['2025-12-31','2026-01-01'],historySequence:3};
+ const edit={...journal,historySequence:2,ledger:execute(base,action,'edit',request.at)};
+ const expected={...journal,ledger:edit.ledger,completeDays:['2025-12-31']};
+ expect(mergeSnapshot(journal,edit)).toEqual(expected);
+ expect(mergeSnapshot(edit,journal)).toEqual(expected);
+ const settings={...edit,profile:{revision:2,zone:'America/New_York'}};
+ const invalidated={...expected,profile:settings.profile,completeDays:[]};
+ expect(mergeSnapshot(settings,journal)).toEqual(invalidated);
+ expect(mergeSnapshot(journal,settings)).toEqual(invalidated);
+});

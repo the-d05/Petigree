@@ -109,3 +109,18 @@ it('uses a compatible prior plan only within the same profile and algorithm',()=
  expect(currentPlan(now).previousId).toBe(fresh.id);
  expect(db.plans.all()[1]).toEqual(legacy);
 });
+
+it('orders successful day confirmations independently of profile and ledger revisions',async()=>{
+ db.mutate(offer);
+ const order='x-petigree-history-sequence';
+ expect((await read()).headers.get(order)).toBe('0');
+ const first=await stamp();
+ const marked=await write(true,first);
+ expect(marked.headers.get(order)).toBe('1');
+ expect((await write(false,first)).status).toBe(409);
+ expect((await read()).headers.get(order)).toBe('1');
+ const cleared=await write(false,await stamp());
+ expect(cleared.headers.get(order)).toBe('2');
+ expect(db.revision()).toBe(1);
+ expect(await (await read()).json()).toEqual([]);
+});

@@ -4,7 +4,7 @@ import type {RequestHandler} from './$types';
 import {database} from '#lib/server/db';
 import {getProfile} from '#lib/server/profile';
 import {localDay} from '#lib/domain/calendar';
-import {historyHeader,historyStamp} from '#lib/domain/history-review';
+import {historyHeader,historyStamp,historySequenceHeader} from '#lib/domain/history-review';
 import {z} from 'zod';
 import {marks,validMarks} from '#lib/server/completeness';
 import {careVersion} from '#lib/server/care-version';
@@ -14,9 +14,15 @@ function stamp(profileRevision:number){
  const db=database();
  return historyStamp(db.revision(),profileRevision,db.setting('complete-days-version','initial'));
 }
+function sequence(){
+ const order=database().setting<number>('complete-days-sequence',0);
+ if(!Number.isSafeInteger(order)||order<0)throw Error('Invalid journal sequence');
+ return order;
+}
 function history(profileRevision:number){
  return json(validMarks(),{headers:{
-  'x-petigree-care-version':careVersion(),[historyHeader]:stamp(profileRevision)
+  'x-petigree-care-version':careVersion(),[historyHeader]:stamp(profileRevision),
+  [historySequenceHeader]:String(sequence())
  }});
 }
 
@@ -43,6 +49,7 @@ export const POST:RequestHandler=async({request})=>{
   }else delete next[day];
   db.setSetting('complete-days',next);
   db.setSetting('complete-days-version',randomUUID());
+  db.setSetting('complete-days-sequence',sequence()+1);
   return history(revision);
  });
 };
