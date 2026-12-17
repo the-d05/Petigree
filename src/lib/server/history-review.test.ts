@@ -124,3 +124,14 @@ it('orders successful day confirmations independently of profile and ledger revi
  expect(db.revision()).toBe(1);
  expect(await (await read()).json()).toEqual([]);
 });
+
+it('decodes the ledger just once across a first confirmation and final clear',async()=>{
+ db.mutate(offer);
+ const decode=vi.spyOn(db,'read');
+ const first=await stamp();
+ expect(decode).not.toHaveBeenCalled();
+ const marked=await write(true,first);
+ expect(await marked.json()).toEqual([day]);
+ expect(await (await write(false,marked.headers.get('x-petigree-history'))).json()).toEqual([]);
+ expect(decode).toHaveBeenCalledTimes(1);
+});

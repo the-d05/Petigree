@@ -1,3 +1,4 @@
+import type {Ledger} from '#lib/domain/feeding';
 import {randomUUID} from 'node:crypto';
 import {json} from '@sveltejs/kit';
 import type {RequestHandler} from './$types';
@@ -19,8 +20,8 @@ function sequence(){
  if(!Number.isSafeInteger(order)||order<0)throw Error('Invalid journal sequence');
  return order;
 }
-function history(profileRevision:number){
- return json(validMarks(),{headers:{
+function history(profileRevision:number,ledger?:Ledger){
+ return json(validMarks(ledger),{headers:{
   'x-petigree-care-version':careVersion(),[historyHeader]:stamp(profileRevision),
   [historySequenceHeader]:String(sequence())
  }});
@@ -41,8 +42,8 @@ export const POST:RequestHandler=async({request})=>{
   if(day>=localDay(new Date().toISOString(),zone))
    return json({error:'Only past days can be marked complete'},{status:400});
   const next=marks();
-  if(complete){
-   const ledger=db.read();
+  const ledger=complete?db.read():undefined;
+  if(ledger){
    if(!Object.values(ledger.records).some(r=>localDay(r.servedAt,zone)===day))
     return json({error:'No records on this day'},{status:400});
    next[day]={zone,revision:ledger.revision};
@@ -50,6 +51,6 @@ export const POST:RequestHandler=async({request})=>{
   db.setSetting('complete-days',next);
   db.setSetting('complete-days-version',randomUUID());
   db.setSetting('complete-days-sequence',sequence()+1);
-  return history(revision);
+  return history(revision,ledger);
  });
 };

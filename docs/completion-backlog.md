@@ -32,3 +32,9 @@ See [household synchronization](household-sync.md), [runtime packaging](runtime-
 14. [Past log review](household-sync.md#review-a-past-log-on-two-devices) and plan continuity now check for changes to household settings and records. Verify the new concurrent-client test in all three browser jobs and repeat on the intended devices. Older browser windows need a refresh before changing completeness. Previously stored plans remain historical. No past decisions are rewritten.
 
 CI, deployment and household acceptance are separate decisions. No deployment or live records are authorized. See acceptance.csv for test evidence.
+
+### Journal performance after b0aabfd
+
+The server scans backward through events newer than the earliest applicable confirmation. A reversal still checks both sides of each change. Reset histories can start above revision zero. The cache tracks ledger revision and versions of both profile and confirmations, including rollback and external writes. Empty confirmations skip the ledger read. A new confirmation reuses the ledger already read under the write lock.
+
+On Node 24.24.0, a synthetic in-memory comparison used 14,600 single-serving events six hours apart from 2015-01-01 12:00 UTC, starting at revision 51. One New York mark for 2024-12-01 was 28 revisions behind. Median completeDates time over 11 calls after two warmups fell from 50.06 ms to 0.085 ms. All 1,000 seeded comparisons matched the previous implementation. This isolates date attribution. Old confirmations can still require a full scan, and decoding the ledger on a cache miss remains a cost. Use the read-count and prefix-access tests as stable regression checks. No tablet or end-to-end latency claim.

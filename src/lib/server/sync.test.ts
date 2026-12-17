@@ -170,3 +170,32 @@ it('commits ordered batches atomically, preserving idempotency and rejecting par
  expect(replay.revision).toBe(3);
  expect(db.changesSince(cursorFor(base)!)?.events.map(e=>e.id)).toEqual(['undo']);
 });
+
+it('skips the confirmed prefix even when retention reset the event array',()=>{
+ db.mutate(offer);
+ db.eraseFeedingHistory(()=>true);
+ const reset=db.read();
+ const base=db.mutate({...offer,generation:reset.generation,expected:reset.revision});
+ const saved={'2024-03-09':{zone,revision:base.revision}};
+ const next=db.mutate({...later,generation:base.generation,expected:base.revision});
+ const prefix=vi.fn(()=>base.events[0].changes);
+ Object.defineProperty(next.events[0],'changes',{get:prefix});
+ expect(completeDates(saved,{...next,events:next.events.slice(0,1),revision:base.revision},zone)).toEqual(['2024-03-09']);
+ expect(completeDates(saved,next,zone)).toEqual([]);
+ expect(prefix).not.toHaveBeenCalled();
+});
+
+it('avoids ledger reads for empty marks and unrelated writes but rechecks the household zone',()=>{
+ db.mutate(offer);
+ const read=vi.spyOn(db,'read');
+ expect(validMarks()).toEqual([]);
+ expect(read).not.toHaveBeenCalled();
+ db.setSetting('complete-days',{'2024-03-09':{zone,revision:1}});
+ expect(validMarks()).toEqual(['2024-03-09']);
+ db.setSetting('unrelated',1);
+ expect(validMarks()).toEqual(['2024-03-09']);
+ expect(read).toHaveBeenCalledTimes(1);
+ db.setSetting('profile',{...getProfile(),zone:'UTC'});
+ expect(validMarks()).toEqual([]);
+ expect(read).toHaveBeenCalledTimes(2);
+});
