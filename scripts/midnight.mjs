@@ -15,7 +15,7 @@ try{
  for(let i=0;i<40;i++){try{if((await fetch(origin+'/api/health',{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
  browser=await launchBrowser();
- const context=await browser.newContext({viewport:{width:800,height:1100}});
+ const context=await browser.newContext({viewport:{width:800,height:1100},timezoneId:'America/Los_Angeles'});
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  // Seed before connecting the live page. Every ledger write can start an SSE refresh.
@@ -57,6 +57,40 @@ try{
  const projection=page.locator("section").filter({has:page.getByRole("heading",{name:"Remaining-day plan reference"})});
  assert((await projection.innerText()).includes(result.result.kcal.toFixed(1)+" kcal"));
  assert.deepEqual(await page.locator('.summary strong').allTextContents(),['0.0','0.0','30.0']);
+ // Reconnect and activate in the same turn, before the disabled state
+ // reaches the DOM. Neither action should close the dialog or enqueue food.
+ const button=(root,name)=>root.getByRole('button',{name,exact:true});
+ const reconnectDuringClick=async control=>{
+  await control.click({trial:true});
+  await control.evaluate(node=>{
+   window.dispatchEvent(new Event('online'));
+   node.click();
+  });
+  await control.click({trial:true,timeout:15000});
+ };
+ const breakfast=page.locator('section').filter({has:page.getByRole('heading',{name:'Breakfast',exact:true})});
+ await button(breakfast,'Dry Food serve').click();
+ const dry=page.getByRole('dialog',{name:'Dry food serving'});
+ await reconnectDuringClick(button(dry,'Add top-up'));
+ assert(await button(dry,'Replace reconciled food').isDisabled());
+ const grazing=(await get('/api/ledger')).records.grazing;
+ const when=await page.evaluate(at=>new Date(at).toLocaleString(undefined,{timeZone:'UTC'}),grazing.servedAt);
+ const reconcile=button(dry,'Reconcile Fourth Meal · '+when+' · 0.25 of 1 observed');
+ await reconnectDuringClick(reconcile);
+ await reconcile.click();
+ assert.equal(await page.getByRole('slider',{name:'Accessible portion adjustment'}).inputValue(),'2');
+ await button(page,'Close').click();
+ const lunch=page.locator('section').filter({has:page.getByRole('heading',{name:'Lunch',exact:true})});
+ // Closing a correction must not swallow the next keyboard activation.
+ await button(lunch,'Treats serve').click({trial:true});
+ await button(lunch,'Treats serve').press('Enter');
+ const treats=page.getByRole('dialog',{name:'Treat count'});
+ const count=treats.getByLabel('Pieces (whole count)');
+ await count.fill('17');
+ await reconnectDuringClick(button(treats,'Record'));
+ assert.equal(await count.inputValue(),'17');
+ await button(treats,'Cancel').click();
+ assert.equal((await get('/api/ledger')).revision,5);
  await page.getByRole('button',{name:'Journal',exact:true}).click();
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:/Finalized.*Paté.*0[.]5/}).click();

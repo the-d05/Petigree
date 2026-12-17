@@ -177,8 +177,10 @@
  let savedLimit=$state(30);
  let treatCount=$state(1);
  let treatMeal=$state<Meal|null>(null);
+ // A reconnect can begin between opening a serving dialog and submitting it.
+ let servingUnavailable=$derived(!ready||busy||blocked);
  let dryMeal=$state<Meal|null>(null);
- function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
+ function serveDry(mode:'top-up'|'replace'){if(dryMeal===null||servingUnavailable||mode==='replace'&&openDry.length)return;const {id,category,kcalPerServing,adequacy,verified}=foods.dry;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',meal:dryMeal,food:{id,category,kcalPerServing,adequacy,verified},offered:1,dryMode:mode});dryMeal=null;}
  import SettingsEditor from '#lib/components/SettingsEditor.svelte';
  import {SettingsEditor as ProfileEditor, type Product, type SettingsProfile} from '../lib/client/settings-editor.svelte.js';
  const requestPrivate=privateRequest(expiredSession);
@@ -539,7 +541,7 @@
   if(r&&!extra&&meal!=='bonus'){if(r.finalizedAt){keyboardAdjust(r);return;}const event=[...ledger.events].reverse().find(e=>e.changes.some(c=>c.id===r.id&&c.before===null));if(event)void mutate(undefined,event.id);return;}
   void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:(({id,category,kcalPerServing,adequacy,verified})=>({id,category,kcalPerServing,adequacy,verified}))(foods[category]),meal,offered:1});
  }
- function serveTreats(){if(treatMeal===null||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});treatMeal=null;}
+ function serveTreats(){if(treatMeal===null||servingUnavailable||!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount))return;const {id,category,kcalPerServing,adequacy,verified}=foods.chase;void mutate({type:'serve',id:crypto.randomUUID(),petId:'default',food:{id,category,kcalPerServing,adequacy,verified},meal:treatMeal,offered:treatCount});treatMeal=null;}
  // Keep native scrolling until the hold opens the dial.
  function retainDrag(node:HTMLElement){
   const preventScroll=(event:TouchEvent)=>{if(held&&suppress&&event.cancelable)event.preventDefault();};
@@ -618,7 +620,7 @@
  {#each allowedCategories[meal] as category}
  {@const r=existing(meal,category)}
  {@const suggested=recommendation?.feasible&&recommendation.items.find(i=>i.meal===meal&&i.category===category)}
- <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={()=>tap(meal,category)} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} onkeydown={e=>{if(r&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();keyboardAdjust(r);}}} aria-keyshortcuts={r?'Shift+F10':undefined} aria-describedby={r?'adjustment-keyboard-help':undefined} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
+ <button class:ghost={!r} class="food" disabled={!ready||busy||blocked} onclick={e=>{if(!e.detail)suppress=false;tap(meal,category);}} use:retainDrag onpointerdown={e=>down(e,r)} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={leave} oncontextmenu={e=>{e.preventDefault();if(r&&!held)keyboardAdjust(r);}} onkeydown={e=>{if(r&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();keyboardAdjust(r);}}} aria-keyshortcuts={r?'Shift+F10':undefined} aria-describedby={r?'adjustment-keyboard-help':undefined} aria-label={foodLabels[category]+(r?' served; hold to adjust':' serve')}>
  <span class="sprite"><FoodSprite {category}/></span><span>{foodLabels[category]}</span>{#if category==='dry'}<small>{foods.dry.servingUnit}</small>{/if}<small>{r?r.consumed===null?'Served':r.confidence==='assumed'?'Assumed full':Math.round(r.consumed/r.offered*100)+'% observed':suggested?'Suggested '+suggested.quantity:'Optional'}</small>
  </button>
  {/each}
@@ -685,8 +687,42 @@
  <Retention {requestPrivate} {zone} afterDelete={()=>{careJournal.resetAfterRetention();void loadSettings();}}/>{/if}
  <nav aria-label="Main navigation">{#each ['Feeding','Journal','Care','Settings'] as name}<button aria-current={tab===name?"page":undefined} class:active={tab===name} onclick={()=>openTab(name)}>{name}</button>{/each}</nav>
 </main>
-{#if dryMeal!==null}<div class="overlay" role="dialog" aria-modal="true" aria-label="Dry food serving"><div use:focusPanel class="dial" role="group" aria-label="Dry food serving"><h2>Dry food</h2><p>{openDry.length} unreconciled serving(s)</p><button onclick={()=>serveDry('top-up')}>Add top-up</button><button disabled={openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>{#if openDry.length}<p>Reconcile remaining food before replacement.</p>{#each openDry as r}<button onclick={()=>{dryMeal=null;keyboardAdjust(r);}}>Reconcile {new Date(r.servedAt).toLocaleString()}</button>{/each}{/if}<button onclick={()=>dryMeal=null}>Cancel</button></div></div>{/if}
-{#if treatMeal!==null}<div class="overlay" role="dialog" aria-modal="true" aria-label="Treat count"><div use:focusPanel class="dial" role="group" aria-label="Treat count"><h2>Record treats</h2><label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label><button onclick={serveTreats} disabled={!Number.isInteger(treatCount)||treatCount<1||!Number.isSafeInteger(treatCount)||busy}>Record</button><button onclick={()=>treatMeal=null}>Cancel</button></div></div>{/if}
+{#snippet servingStatus()}
+ {#if blocked}<p role="alert">Close this dialog and review pending feeding records before recording.</p>
+ {:else if !ready||busy}<p role="status">Refreshing feeding records. Wait before recording.</p>{/if}
+{/snippet}
+{#if dryMeal!==null}
+ <div class="overlay" role="dialog" aria-modal="true" aria-label="Dry food serving">
+  <div use:focusPanel class="dial" role="group" aria-label="Dry food serving">
+   <h2>Dry food · {names[dryMeal]}</h2>
+   <p>{openDry.length} unreconciled serving(s)</p>
+   {@render servingStatus()}
+   <button disabled={servingUnavailable} onclick={()=>serveDry('top-up')}>Add top-up</button>
+   <button disabled={servingUnavailable||openDry.length>0} onclick={()=>serveDry('replace')}>Replace reconciled food</button>
+   {#if openDry.length}
+    <p>Reconcile remaining food before replacement. Times in {zone}.</p>
+    {#each openDry as r (r.id)}
+     <button disabled={servingUnavailable} onclick={()=>{
+      if(servingUnavailable)return;
+      dryMeal=null;keyboardAdjust(r);
+     }}>Reconcile {names[r.meal]} · {new Date(r.servedAt).toLocaleString(undefined,{timeZone:zone})} · {r.consumed===null?'Consumption unknown':r.consumed+' of '+r.offered+' observed'}</button>
+    {/each}
+   {/if}
+   <button onclick={()=>dryMeal=null}>Cancel</button>
+  </div>
+ </div>
+{/if}
+{#if treatMeal!==null}
+ <div class="overlay" role="dialog" aria-modal="true" aria-label="Treat count">
+  <div use:focusPanel class="dial" role="group" aria-label="Treat count">
+   <h2>Record treats · {names[treatMeal]}</h2>
+   <label>Pieces (whole count)<input type="number" min="1" step="1" bind:value={treatCount}/></label>
+   {@render servingStatus()}
+   <button onclick={serveTreats} disabled={servingUnavailable||!Number.isSafeInteger(treatCount)||treatCount<1}>Record</button>
+   <button onclick={()=>treatMeal=null}>Cancel</button>
+  </div>
+ </div>
+{/if}
 {#if held}
  <div class="overlay" role="dialog" aria-modal="true" aria-label="Adjust recorded consumption"><div use:focusPanel class="dial" bind:this={dial} role="group" aria-label="Consumption adjustment">
  <h2>{foodLabels[held.food.category]}</h2><small>{held.offered} offered · {held.consumed===null?'Consumption unknown':held.consumed+' previously recorded'}{held.discarded?' · '+held.discarded+' discarded':''}</small>
